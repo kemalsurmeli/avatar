@@ -20,3 +20,10 @@ for j in jobs:
             print("    GPU çağrısı hâlâ çalışıyor")
         except Exception as e:  # noqa: BLE001
             print(f"    GPU çağrısı HATA ile bitti: {type(e).__name__}: {str(e)[:500]}")
+
+for name in ("run_job", "web"):
+    try:
+        st = modal.Function.from_name("avatar-ses", name).get_current_stats()
+        print(f"{name}: bekleyen={st.backlog} çalışan_konteyner={st.num_total_runners}")
+    except Exception as e:  # noqa: BLE001
+        print(f"{name}: istatistik alınamadı: {e}")
