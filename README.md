@@ -30,13 +30,29 @@ Docker + NVIDIA Container Toolkit, ~25 GB disk.
 
 ```bash
 bash scripts/download_models.sh      # bir kez, internet gerekir (~15 GB)
-docker compose up --build            # http://localhost:8000
+echo 'AVS_ACCESS_TOKEN=uzun-bir-sifre' > .env
+docker compose up --build            # https://localhost:8443
 ```
 İndirme bittikten sonra internet bağlantısı gerekmez (`HF_HUB_OFFLINE=1`).
 Docker kullanmadan: `pip install -r requirements.txt`, `VENVS_DIR=.venvs bash scripts/setup_envs.sh`,
 ardından `AVS_LIVEPORTRAIT_PYTHON=.venvs/liveportrait/bin/python AVS_LATENTSYNC_PYTHON=.venvs/latentsync/bin/python uvicorn backend.app.main:app`.
 
 Yaklaşık süreler (RTX 4090, 20 sn, 720p): yüz değiştirme ~1 dk, LivePortrait ~1 dk, LatentSync ~2–4 dk, XTTS ~10 sn.
+
+## Telefon ve tabletten kullanım
+
+İşlem GPU'lu bilgisayarda yapılır, telefon/tablet sadece tarayıcıdan bağlanır (aynı Wi-Fi ağında).
+
+1. `.env` dosyasına bir şifre yazın: `AVS_ACCESS_TOKEN=uzun-bir-sifre`
+2. `docker compose up --build`
+3. Telefonda `https://<bilgisayarın-yerel-IP'si>:8443` adresini açın (ör. `https://192.168.1.20:8443`).
+   Sertifika yerel üretildiği için ilk girişte tarayıcı uyarı verir: "Gelişmiş → Devam et" deyin.
+4. Şifreyi girin. Tarayıcı menüsünden **Ana ekrana ekle** ile uygulama gibi açılır.
+
+Mobilde: doğrudan kamerayla video/fotoğraf çekme, galeriden seçme, mikrofonla ses kaydetme,
+yükleme ilerlemesi, ekran kapansa da işin sunucuda sürmesi ve geri dönünce sonucun gösterilmesi,
+sonucu paylaş menüsüyle (WhatsApp vb.) gönderme desteklenir. Mikrofon kaydı ve ana ekrana ekleme
+HTTPS gerektirir; bu yüzden 8443 portu kullanılır.
 
 ## Ayarlar (ortam değişkenleri)
 
@@ -47,6 +63,7 @@ Yaklaşık süreler (RTX 4090, 20 sn, 720p): yüz değiştirme ~1 dk, LivePortra
 | `AVS_LIPSYNC_ENGINE` | `latentsync` | `latentsync` / `musetalk` / `wav2lip` |
 | `AVS_OUTPUT_TTL_HOURS` | `24` | Yüklemeler/çıktılar bu süre sonra silinir |
 | `AVS_WATERMARK_TEXT` | `AI ile uretildi` | Görünür filigran metni |
+| `AVS_ACCESS_TOKEN` | (boş) | Ayarlıysa tüm API uçları şifre ister. Yerel ağa açarken zorunlu |
 | `AVS_DEVICE` | `cuda` | `cuda` / `cpu` (CPU çok yavaştır) |
 
 ## Akış
@@ -63,7 +80,8 @@ yükle → (ses: dosya | XTTS) → hedefi 20 sn'ye kırp/görseli videoya çevir
 - Her çıktıya **görünür filigran** ve `AI-generated` metadata eklenir; arayüzden kapatılamaz.
 - **Denetim kaydı** (`data/audit.log`): girdilerin SHA-256 özeti, zaman, IP.
 - Dosyalar 24 saatte silinir, herkese açık galeri yoktur, süre 20 sn ile sınırlıdır.
-- Sunucu varsayılan olarak yalnızca `127.0.0.1`'e bağlanır. İnternete açmadan önce kimlik doğrulama ekleyin.
+- Uygulama portu yalnızca `127.0.0.1`'e bağlanır; ağdan erişim sadece şifreli (`AVS_ACCESS_TOKEN`) HTTPS üzerinden olur.
+- Yerel ağ için tasarlandı. İnternete açacaksanız kullanıcı hesapları ve hız sınırı ekleyin.
 
 ## ⚠️ Lisanslar (ticari kullanım planlıyorsanız önemli)
 

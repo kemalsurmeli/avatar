@@ -72,3 +72,36 @@ def test_all_modes():
             assert 0.5 < d <= 20.5, d
             tags = media.probe(out)["format"].get("tags", {})
             assert "AI-generated" in tags.get("comment", "")
+
+
+def test_token_and_mobile_audio(monkeypatch):
+    """Erişim şifresi + telefondan kaydedilmiş webm/m4a ses ile konuşturma."""
+    from backend.app import config
+    v, img, _ = _fixtures()
+    webm, m4a = tmp / "rec.webm", tmp / "rec.m4a"
+    subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=f=400", "-t", "3", "-c:a", "libopus", str(webm)],
+                   check=True, capture_output=True)
+    subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=f=400", "-t", "3", "-c:a", "aac", str(m4a)],
+                   check=True, capture_output=True)
+    monkeypatch.setattr(config, "ACCESS_TOKEN", "gizli")
+    with TestClient(app) as c:
+        assert c.get("/api/info").json()["auth_required"] is True
+        assert c.get("/api/auth").status_code == 401
+        assert c.get("/api/auth", headers={"X-Access-Token": "yanlis"}).status_code == 401
+        assert c.get("/api/auth", headers={"X-Access-Token": "gizli"}).status_code == 200
+        assert c.get("/").status_code == 200  # arayüz şifresiz açılır, giriş ekranı gösterir
+        assert c.get("/manifest.webmanifest").status_code == 200
+        assert c.get("/sw.js").headers["content-type"].startswith("text/javascript")
+        h = {"X-Access-Token": "gizli"}
+        for rec in (webm, m4a):
+            r = c.post("/api/jobs", headers=h, data={"mode": "lipsync", "consent": "true"},
+                       files={"target": ("f.png", img.read_bytes()), "audio": (rec.name, rec.read_bytes())})
+            assert r.status_code == 200, r.text
+            jid = r.json()["id"]
+            t0 = time.time()
+            while (j := c.get(f"/api/jobs/{jid}", headers=h).json())["status"] not in ("done", "error"):
+                assert time.time() - t0 < 120
+                time.sleep(0.5)
+            assert j["status"] == "done", j
+            assert c.get(f"/api/jobs/{jid}/result").status_code == 401
+            assert c.get(f"/api/jobs/{jid}/result?token=gizli").status_code == 200

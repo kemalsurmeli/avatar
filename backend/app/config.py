@@ -24,6 +24,9 @@ DEVICE = os.getenv("AVS_DEVICE", "cuda")  # cuda | cpu
 # "auto" -> model dosyası yoksa mock'a düşer, "1" -> her zaman mock, "0" -> asla.
 MOCK_MODE = os.getenv("AVS_MOCK", "auto")
 
+# Erişim şifresi: siteyi yerel ağa (telefon/tablet) açarken mutlaka ayarlayın.
+ACCESS_TOKEN = os.getenv("AVS_ACCESS_TOKEN", "")
+
 # Hat seçimleri
 LIPSYNC_ENGINE = os.getenv("AVS_LIPSYNC_ENGINE", "latentsync")  # latentsync | wav2lip | musetalk
 TTS_ENGINE = os.getenv("AVS_TTS_ENGINE", "xtts")  # xtts

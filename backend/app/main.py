@@ -1,10 +1,11 @@
 """avatar-ses: offline yüz/karakter değiştirme + çok dilli dudak senkronizasyonu."""
+import hmac
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, jobs, media, safety
@@ -21,6 +22,23 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="avatar-ses", lifespan=lifespan)
+PUBLIC_API = {"/api/info"}
+
+
+@app.middleware("http")
+async def require_token(request: Request, call_next):
+    """AVS_ACCESS_TOKEN ayarlıysa tüm /api uçları şifre ister (başlık ya da ?token=)."""
+    path = request.url.path
+    if config.ACCESS_TOKEN and path.startswith("/api/") and path not in PUBLIC_API:
+        given = request.headers.get("x-access-token") or request.query_params.get("token") or ""
+        if not hmac.compare_digest(given.encode(), config.ACCESS_TOKEN.encode()):
+            return JSONResponse({"detail": "Erişim şifresi gerekli."}, status_code=401)
+    return await call_next(request)
+
+
+@app.get("/api/auth")
+def auth_check():
+    return {"ok": True}
 
 
 async def _save(upload: UploadFile | None, allowed: set[str]) -> Path | None:
@@ -51,6 +69,7 @@ def info():
         "default_lipsync_engine": config.LIPSYNC_ENGINE,
         "consent_text": safety.CONSENT_TEXT,
         "mock_mode": config.MOCK_MODE,
+        "auth_required": bool(config.ACCESS_TOKEN),
     }
 
 
@@ -115,6 +134,12 @@ def job_result(job_id: str):
     if not job or job["status"] != "done" or not Path(job["output"]).exists():
         raise HTTPException(404, "Sonuç hazır değil ya da süresi doldu.")
     return FileResponse(job["output"], media_type="video/mp4", filename=f"avatar-ses-{job_id}.mp4")
+
+
+@app.get("/sw.js")
+def service_worker():
+    # Service worker kök kapsamda ve önbelleksiz sunulmalı
+    return FileResponse(FRONTEND / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="ui")
