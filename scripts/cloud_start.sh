@@ -10,6 +10,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
+# İlerleme çubukları not defterine binlerce satır basar; tarayıcı arayüzünü kilitleyip oturumu
+# düşürebilir. Hepsi kapatılır, yalnızca özet satırlar yazılır.
+export HF_HUB_DISABLE_PROGRESS_BARS=1 TQDM_DISABLE=1 PIP_PROGRESS_BAR=off PIP_NO_INPUT=1 \
+       GIT_TERMINAL_PROMPT=0 PYTHONUNBUFFERED=1
 
 say() { echo; echo "=================== $* ==================="; }
 status() {
@@ -46,6 +50,7 @@ for d in models third_party; do
     [ -e "$ROOT/$d" ] || ln -s "$DIR/$d" "$ROOT/$d"
   fi
 done
+echo "$DIR" > "$ROOT/.cloud_dir"
 echo "Modeller ve veriler: $DIR"; status
 
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || { echo "!! GPU bulunamadı. GPU'lu çalışma zamanı seçin."; exit 1; }
@@ -96,6 +101,7 @@ done
 [ -n "$URL" ] || { tail -30 "$DIR/data/tunnel.log"; echo "!! Tünel açılamadı."; exit 1; }
 echo "$URL" > "$DIR/data/url.txt"; echo "$AVS_ACCESS_TOKEN" > "$DIR/data/token.txt"
 echo "$DIR" > "$ROOT/.cloud_dir"
+[ -d /kaggle/working ] && printf "Adres: %s\nŞifre: %s\n" "$URL" "$AVS_ACCESS_TOKEN" > /kaggle/working/ADRES.txt
 status
 
 echo
