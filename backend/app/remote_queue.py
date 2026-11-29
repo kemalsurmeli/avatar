@@ -64,4 +64,21 @@ def update(job_id: str, **kw):
 
 def spawn(job_id: str):
     fn = _modal().Function.from_name(APP_NAME, "run_job")
-    fn.spawn(job_id)
+    call = fn.spawn(job_id)
+    update(job_id, call_id=call.object_id)
+
+
+def check_call(job: dict) -> dict:
+    """GPU çağrısı hata ile bittiyse ya da iş takılı kaldıysa durumu düzeltir."""
+    if job.get("status") not in ("queued", "running") or not job.get("call_id"):
+        return job
+    try:
+        _modal().FunctionCall.from_id(job["call_id"]).get(timeout=0)
+        if job["status"] in ("queued", "running"):  # çağrı bitti ama durum güncellenmedi
+            update(job["id"], status="error", stage="hata",
+                   error="GPU işi beklenmedik şekilde bitti. Lütfen tekrar deneyin.")
+    except TimeoutError:
+        return job  # hâlâ sırada ya da çalışıyor
+    except Exception as e:  # noqa: BLE001
+        update(job["id"], status="error", stage="hata", error=f"GPU işi başarısız: {str(e)[:500]}")
+    return get(job["id"]) or job

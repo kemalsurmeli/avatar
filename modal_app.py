@@ -1,7 +1,7 @@
 """avatar-ses'i Modal'da çalıştırır: kalıcı https adresi, kullanıldıkça açılan GPU.
 
   web       : arayüz + API, ucuz CPU konteyneri, kalıcı adres (https://<hesap>--avatar-ses-web.modal.run)
-  run_job   : her iş için açılan L4 GPU (24 GB) konteyneri; iş bitince kapanır (boşta ücret yok)
+  run_job   : her iş için açılan GPU (L4 → A10 → L40S, 24 GB+) konteyneri; iş bitince kapanır (boşta ücret yok)
   download  : modelleri bir kez "avatar-ses-models" deposuna indirir
   purge     : 6 saatte bir süresi dolan dosyaları siler
 
@@ -16,7 +16,9 @@ import os
 import modal
 
 APP_NAME = "avatar-ses"
-GPU = os.environ.get("AVS_MODAL_GPU", "L4")  # L4 en ucuz 24 GB seçenek; daha hızlısı: "L40S", "A100"
+# Sırayla denenir: L4 boşta yoksa A10, o da yoksa L40S (hepsi 24 GB+). Tek bir GPU türü
+# beklemek işi dakikalarca "sırada" bırakabiliyordu.
+GPU = os.environ.get("AVS_MODAL_GPU", "L4,A10,L40S").split(",")
 
 app = modal.App(APP_NAME)
 models_vol = modal.Volume.from_name("avatar-ses-models", create_if_missing=True)
@@ -90,8 +92,9 @@ def web():
 def run_job(job_id: str):
     import sys
     sys.path.insert(0, "/app")
+    from backend.app import jobs, remote_queue
+    remote_queue.update(job_id, stage="GPU açıldı, dosyalar hazırlanıyor", gpu_started=__import__("time").time())
     data_vol.reload()  # web konteynerinin kaydettiği girdileri gör
-    from backend.app import jobs
     jobs.run_one(job_id)
     data_vol.commit()  # çıktıyı web konteynerine görünür yap
 
