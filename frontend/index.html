@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>avatar-ses · Offline yüz/karakter değiştirme ve dudak senkronizasyonu</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>avatar-ses</h1>
+    <p>Tamamen yerel çalışır. En fazla <b id="maxSec">20</b> saniyelik video üretir.</p>
+    <p id="mockBanner" class="banner" hidden>MOCK modu: modeller kurulu değil, çıktılar sadece akışı göstermek içindir.</p>
+  </header>
+
+  <form id="form">
+    <fieldset class="modes">
+      <legend>1. Ne yapmak istiyorsunuz?</legend>
+      <label><input type="radio" name="mode" value="faceswap" checked> Yüz değiştirme</label>
+      <label><input type="radio" name="mode" value="character"> Karakter (avatar) değiştirme</label>
+      <label><input type="radio" name="mode" value="lipsync"> Sadece dudak senkronizasyonu</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>2. Dosyalar</legend>
+      <label class="file">
+        <span id="targetLabel">Hedef video veya görsel (yüzü değişecek olan)</span>
+        <input type="file" name="target" accept="video/*,image/*" required>
+      </label>
+      <label class="file" id="refRow">
+        <span id="refLabel">Referans yüz (görsel veya video)</span>
+        <input type="file" name="reference" accept="image/*,video/*">
+      </label>
+      <label class="check" id="allFacesRow"><input type="checkbox" name="all_faces"> Karedeki tüm yüzleri değiştir</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>3. Ses ve dudak senkronizasyonu <small id="speechHint">(isteğe bağlı)</small></legend>
+      <div class="tabs">
+        <label><input type="radio" name="speech" value="none" checked> Orijinal ses</label>
+        <label><input type="radio" name="speech" value="file"> Ses dosyası yükle</label>
+        <label><input type="radio" name="speech" value="tts"> Metinden ses (her dilde)</label>
+      </div>
+      <div id="speechFile" hidden>
+        <label class="file"><span>Konuşma sesi (wav/mp3, herhangi bir dil)</span>
+          <input type="file" name="audio" accept="audio/*,video/*"></label>
+      </div>
+      <div id="speechTts" hidden>
+        <label>Dil <select name="language" id="language"></select></label>
+        <label>Metin <textarea name="text" maxlength="400" rows="3" placeholder="Videoda söylenecek metin…"></textarea></label>
+        <label class="file"><span>Ses klonlama için referans ses (6+ sn, isteğe bağlı)</span>
+          <input type="file" name="voice_ref" accept="audio/*"></label>
+      </div>
+      <label id="engineRow" hidden>Dudak senkronizasyonu motoru <select name="lipsync_engine" id="engine"></select></label>
+    </fieldset>
+
+    <fieldset class="consent">
+      <legend>4. Onay</legend>
+      <label class="check"><input type="checkbox" name="consent" required> <span id="consentText"></span></label>
+      <p class="note">Tüm videolara “AI ile üretildi” filigranı eklenir ve dosyalar süre dolunca silinir.</p>
+    </fieldset>
+
+    <button type="submit" id="submit">Video üret</button>
+  </form>
+
+  <section id="status" hidden>
+    <h2>Durum</h2>
+    <p id="stage">—</p>
+    <progress id="bar" max="1" value="0"></progress>
+    <p id="error" class="error" hidden></p>
+    <video id="result" controls hidden></video>
+    <a id="download" hidden>İndir</a>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

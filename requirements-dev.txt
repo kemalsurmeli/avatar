@@ -1,0 +1,7 @@
+# GPU/model olmadan arayüzü ve akışı denemek için (MOCK modu)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+opencv-python-headless>=4.9
+pytest
+httpx

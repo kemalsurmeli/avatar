@@ -1,0 +1,21 @@
+services:
+  avatar-ses:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]   # yalnızca bu makineden erişim; dışa açmadan önce kimlik doğrulama ekleyin
+    volumes:
+      - ./models:/app/models
+      - ./third_party:/app/third_party
+      - ./data:/app/data
+      - venvs:/venvs
+    environment:
+      AVS_MOCK: "auto"
+      AVS_LIPSYNC_ENGINE: latentsync
+      AVS_OUTPUT_TTL_HOURS: "24"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+volumes:
+  venvs:
