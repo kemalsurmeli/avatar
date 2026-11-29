@@ -1,0 +1,16 @@
+# Colab / Kaggle: torch, torchvision, torchaudio zaten kurulu, onlara dokunulmaz.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+opencv-python-headless>=4.9
+insightface==0.7.3
+onnxruntime-gpu>=1.17
+coqui-tts>=0.24
+diffusers>=0.35
+transformers>=4.51
+accelerate>=1.0
+sentencepiece
+protobuf
+ftfy
+imageio[ffmpeg]
+huggingface_hub

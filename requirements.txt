@@ -1,0 +1,25 @@
+# Web + iş akışı
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+opencv-python-headless>=4.9
+numpy<2.0  # insightface/onnx uyumu için
+# Yüz değiştirme
+insightface==0.7.3
+onnxruntime-gpu>=1.17
+gfpgan>=1.3.8
+# TTS / ses klonlama (Coqui XTTS-v2, topluluk bakımındaki fork)
+coqui-tts>=0.24
+torch>=2.1
+torchaudio>=2.1
+# Tarifle görsel/video üretimi (FLUX, Qwen-Image-Edit, Wan2.2)
+diffusers>=0.35
+transformers>=4.51
+accelerate>=1.0
+sentencepiece
+protobuf
+ftfy
+imageio[ffmpeg]
+# Test
+pytest
+httpx

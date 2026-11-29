@@ -1,0 +1,59 @@
+# Siteyi Modal'a yayınlar. Bilgisayar gerekmez: GitHub'da Actions → "Modal'a yayınla" → Run workflow.
+# Gerekli repo sırları (Settings → Secrets and variables → Actions):
+#   MODAL_TOKEN_ID, MODAL_TOKEN_SECRET  (modal.com → Settings → API Tokens → New Token)
+#   AVS_ACCESS_TOKEN                    (siteye giriş şifreniz)
+name: Modal'a yayınla
+
+on:
+  workflow_dispatch:
+    inputs:
+      modelleri_indir:
+        description: "Modelleri indir (ilk seferde gerekli; sonra sadece eksikler iner)"
+        type: boolean
+        default: true
+      ozellikler:
+        description: "İndirilecek özellikler"
+        type: string
+        default: "swap,character,lipsync,tts,image,edit,video"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Modal kur
+        run: pip install -q modal
+      - name: Sırları kontrol et
+        env:
+          AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
+        run: |
+          [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] || { echo "::error::MODAL_TOKEN_ID / MODAL_TOKEN_SECRET sırları eksik"; exit 1; }
+          [ -n "$AVS_ACCESS_TOKEN" ] || { echo "::error::AVS_ACCESS_TOKEN (site şifresi) sırrı eksik"; exit 1; }
+      - name: Site şifresini Modal'a kaydet
+        env:
+          AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
+        run: modal secret create --force avatar-ses "AVS_ACCESS_TOKEN=$AVS_ACCESS_TOKEN" > /dev/null
+      - name: Modelleri indir (ilk seferde 30-60 dk)
+        if: ${{ inputs.modelleri_indir }}
+        env:
+          FEATURES: ${{ inputs.ozellikler }}
+        run: modal run modal_app.py::download --features "$FEATURES"
+      - name: Yayınla
+        run: |
+          modal deploy modal_app.py | tee deploy.log
+          URL=$(grep -oE "https://[a-zA-Z0-9.-]+--avatar-ses-web[a-zA-Z0-9.-]*\.modal\.run" deploy.log | head -1)
+          echo "## Site hazır" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Adres: $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Giriş şifresi: AVS_ACCESS_TOKEN sırrına yazdığınız şifre." >> "$GITHUB_STEP_SUMMARY"

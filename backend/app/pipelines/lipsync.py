@@ -1,0 +1,74 @@
+"""Dudak senkronizasyonu. Dil bağımsızdır (ses dalgasından çalışır), yani her dilde çalışır.
+
+Motorlar (AVS_LIPSYNC_ENGINE):
+  latentsync  — ByteDance LatentSync 1.5 (Apache-2.0), yüksek kalite, ~8-12 GB VRAM
+  musetalk    — TMElyralab MuseTalk 1.5 (MIT), gerçek zamana yakın
+  wav2lip     — Wav2Lip GAN (yalnızca ticari olmayan/araştırma), en hafif
+"""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from .. import config, media
+from .base import mock_overlay, use_mock
+
+ENGINES = {
+    "latentsync": config.THIRD_PARTY_DIR / "LatentSync",
+    "musetalk": config.THIRD_PARTY_DIR / "MuseTalk",
+    "wav2lip": config.THIRD_PARTY_DIR / "Wav2Lip",
+}
+
+
+def _cmd(engine: str, repo: Path, video: Path, audio: Path, out: Path) -> list[str]:
+    py = config.LIPSYNC_PYTHON.get(engine) or sys.executable
+    if engine == "latentsync":
+        return [py, "-m", "scripts.inference",
+                "--unet_config_path", "configs/unet/stage2.yaml",
+                "--inference_ckpt_path", "checkpoints/latentsync_unet.pt",
+                "--inference_steps", "20", "--guidance_scale", "1.5",
+                "--video_path", str(video), "--audio_path", str(audio), "--video_out_path", str(out)]
+    if engine == "wav2lip":
+        return [py, "inference.py", "--checkpoint_path", "checkpoints/wav2lip_gan.pth",
+                "--face", str(video), "--audio", str(audio), "--outfile", str(out)]
+    if engine == "musetalk":
+        cfg = out.parent / "musetalk.yaml"
+        cfg.write_text(f"task_0:\n  video_path: \"{video}\"\n  audio_path: \"{audio}\"\n")
+        return [py, "-m", "scripts.inference", "--inference_config", str(cfg),
+                "--result_dir", str(out.parent / "musetalk_out"), "--version", "v15",
+                "--unet_model_path", "models/musetalkV15/unet.pth",
+                "--unet_config", "models/musetalkV15/musetalk.json"]
+    raise ValueError(f"Bilinmeyen dudak senkronizasyonu motoru: {engine}")
+
+
+def required_files(engine: str) -> list[Path]:
+    repo = ENGINES[engine]
+    return {
+        "latentsync": [repo / "checkpoints" / "latentsync_unet.pt"],
+        "wav2lip": [repo / "checkpoints" / "wav2lip_gan.pth"],
+        "musetalk": [repo / "models" / "musetalkV15" / "unet.pth"],
+    }[engine]
+
+
+def run(video: Path, audio: Path, dst: Path, progress=lambda p: None,
+        engine: str | None = None) -> Path:
+    """video'daki konuşan yüzün dudaklarını audio ile eşler; çıktı ses içerir."""
+    engine = engine or config.LIPSYNC_ENGINE
+    repo = ENGINES[engine]
+    if use_mock(required_files(engine)):
+        tmp = dst.with_suffix(".mock.mp4")
+        mock_overlay(video, tmp, f"lipsync/{engine}")
+        return media.mux(tmp, audio, dst)
+
+    progress(0.1)
+    out = dst.parent / f"lipsync_{engine}.mp4"
+    proc = subprocess.run(_cmd(engine, repo, video, audio, out), cwd=repo, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"{engine} hatası:\n" + proc.stderr[-2000:])
+    if engine == "musetalk":
+        found = sorted((dst.parent / "musetalk_out").rglob("*.mp4"))
+        if not found:
+            raise RuntimeError("MuseTalk çıktı üretmedi.")
+        out = found[-1]
+    shutil.move(out, dst)
+    return dst
