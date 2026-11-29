@@ -93,8 +93,10 @@ def edit_image(image: Path, prompt: str, dst: Path, seed: int | None = None) -> 
             return _mock_image(prompt, dst, base=image)
         if "pix2pix" not in _cache:
             from diffusers import StableDiffusionInstructPix2PixPipeline
+            has_fp16 = any((PIX2PIX_DIR / "unet").glob("*.fp16.safetensors"))
             _cache["pix2pix"] = _place(StableDiffusionInstructPix2PixPipeline.from_pretrained(
-                PIX2PIX_DIR, torch_dtype=_dtype(), safety_checker=None))
+                PIX2PIX_DIR, torch_dtype=_dtype(), safety_checker=None, requires_safety_checker=False,
+                variant="fp16" if has_fp16 else None))
         from PIL import Image
         src = Image.open(image).convert("RGB")
         src.thumbnail((768, 768))
