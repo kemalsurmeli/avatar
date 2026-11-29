@@ -31,8 +31,20 @@ def init_db():
             _q.put(row["id"])
 
 
+def _remote():
+    return config.QUEUE == "modal"
+
+
 def create(mode: str, params: dict) -> str:
     job_id = uuid.uuid4().hex[:12]
+    if _remote():
+        from . import remote_queue
+        remote_queue.put({"id": job_id, "created": time.time(), "mode": mode, "params": params,
+                          "status": "queued", "progress": 0.0, "stage": "sırada (GPU açılıyor)",
+                          "error": None, "output": None})
+        remote_queue.commit()  # yüklenen dosyalar GPU konteynerine görünsün
+        remote_queue.spawn(job_id)
+        return job_id
     with _lock, _db() as con:
         con.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",
                     (job_id, time.time(), mode, json.dumps(params), "queued", 0.0, "sırada", None, None))
@@ -41,6 +53,12 @@ def create(mode: str, params: dict) -> str:
 
 
 def get(job_id: str) -> dict | None:
+    if _remote():
+        from . import remote_queue
+        d = remote_queue.get(job_id)
+        if d is not None:
+            d = dict(d, queue_position=0)
+        return d
     with _db() as con:
         row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not row:
@@ -52,6 +70,9 @@ def get(job_id: str) -> dict | None:
 
 
 def _update(job_id: str, **kw):
+    if _remote():
+        from . import remote_queue
+        return remote_queue.update(job_id, **kw)
     cols = ", ".join(f"{k}=?" for k in kw)
     with _lock, _db() as con:
         con.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*kw.values(), job_id))
@@ -163,21 +184,28 @@ def process(job_id: str) -> Path:
     return _finish(job_id, result, wanted or None)
 
 
+def run_one(job_id: str):
+    """Tek bir işi çalıştırır (yerel işçi ya da Modal GPU konteyneri)."""
+    try:
+        _update(job_id, status="running", stage="başlıyor", progress=0.0)
+        out = process(job_id)
+        _update(job_id, status="done", progress=1.0, stage="tamamlandı", output=str(out))
+        safety.audit("job_done", job_id)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        _update(job_id, status="error", error=str(e)[:2000], stage="hata")
+        safety.audit("job_error", job_id, error=str(e)[:300])
+    finally:
+        if config.LOW_MEMORY:
+            _free_models()
+
+
 def worker_loop():
     while True:
         job_id = _q.get()
         try:
-            _update(job_id, status="running", stage="başlıyor", progress=0.0)
-            out = process(job_id)
-            _update(job_id, status="done", progress=1.0, stage="tamamlandı", output=str(out))
-            safety.audit("job_done", job_id)
-        except Exception as e:  # noqa: BLE001
-            traceback.print_exc()
-            _update(job_id, status="error", error=str(e)[:2000], stage="hata")
-            safety.audit("job_error", job_id, error=str(e)[:300])
+            run_one(job_id)
         finally:
-            if config.LOW_MEMORY:
-                _free_models()
             _q.task_done()
 
 

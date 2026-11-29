@@ -18,7 +18,8 @@ ASPECTS = {"16:9", "9:16", "1:1", "4:3", "3:4"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    jobs.start_worker()
+    if config.QUEUE == "local":
+        jobs.start_worker()
     yield
 
 
@@ -80,6 +81,9 @@ def _from_job(job_id: str) -> Path | None:
     if not job_id:
         return None
     job = jobs.get(job_id)
+    if job and job["output"] and config.QUEUE == "modal" and not Path(job["output"]).exists():
+        from . import remote_queue
+        remote_queue.reload()
     if not job or job["status"] != "done" or not job["output"] or not Path(job["output"]).exists():
         raise HTTPException(400, "Seçilen önceki çıktı bulunamadı ya da süresi doldu.")
     return Path(job["output"])
@@ -175,6 +179,9 @@ def job_status(job_id: str):
 @app.get("/api/jobs/{job_id}/result")
 def job_result(job_id: str):
     job = jobs.get(job_id)
+    if job and job["status"] == "done" and config.QUEUE == "modal" and not Path(job["output"]).exists():
+        from . import remote_queue
+        remote_queue.reload()  # çıktı başka (GPU) konteynerde yazıldı
     if not job or job["status"] != "done" or not Path(job["output"]).exists():
         raise HTTPException(404, "Sonuç hazır değil ya da süresi doldu.")
     out = Path(job["output"])

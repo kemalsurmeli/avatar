@@ -192,3 +192,35 @@ def test_output_duration():
         assert abs(dur({"mode": "i2v", "prompt": "yaklaş", "seconds": "13"}, {"target": ("f.png", img.read_bytes())}) - 13) < 0.3
         assert dur({"mode": "v2v", "prompt": "stil", "seconds": "15"}, {"target": ("t.mp4", v.read_bytes())}) <= 5.3
         assert abs(dur({"mode": "t2v", "prompt": "deniz", "seconds": "60"}) - 20) < 0.3   # üst sınır
+
+
+def test_modal_queue_mode(monkeypatch):
+    """AVS_QUEUE=modal: iş durumu paylaşılan depoda, her iş ayrı 'GPU' çağrısında (burada sahte)."""
+    import threading
+    from backend.app import config, jobs, remote_queue
+    v, img, a = _fixtures()
+    fake_store, spawned = {}, []
+    monkeypatch.setattr(config, "QUEUE", "modal")
+    monkeypatch.setattr(remote_queue, "put", lambda job: fake_store.__setitem__(job["id"], dict(job)))
+    monkeypatch.setattr(remote_queue, "get", lambda jid: dict(fake_store[jid]) if jid in fake_store else None)
+    monkeypatch.setattr(remote_queue, "commit", lambda: None)
+    monkeypatch.setattr(remote_queue, "reload", lambda: None)
+
+    def spawn(jid):
+        spawned.append(jid)
+        threading.Thread(target=jobs.run_one, args=(jid,)).start()
+    monkeypatch.setattr(remote_queue, "spawn", spawn)
+
+    with TestClient(app) as c:
+        r = c.post("/api/jobs", data={"consent": "true", "mode": "faceswap", "seconds": "6"},
+                   files={"target": ("t.mp4", v.read_bytes()), "reference": ("f.png", img.read_bytes())})
+        assert r.status_code == 200, r.text
+        j = _wait(c, r.json()["id"])
+        assert j["status"] == "done", j
+        assert spawned == [j["id"]]
+        # zincirleme: önceki çıktıyı kullan
+        r = c.post("/api/jobs", data={"consent": "true", "mode": "audio", "target_job": j["id"], "sync": "false"},
+                   files={"audio": ("a.wav", a.read_bytes())})
+        assert r.status_code == 200, r.text
+        assert _wait(c, r.json()["id"])["status"] == "done"
+        assert c.get(f"/api/jobs/{r.json()['id']}/result").status_code == 200

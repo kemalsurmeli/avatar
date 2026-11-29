@@ -9,7 +9,7 @@ THIRD_PARTY_DIR = Path(os.getenv("AVS_THIRD_PARTY_DIR", ROOT / "third_party"))
 
 UPLOAD_DIR = DATA_DIR / "uploads"
 OUTPUT_DIR = DATA_DIR / "outputs"
-WORK_DIR = DATA_DIR / "work"
+WORK_DIR = Path(os.getenv("AVS_WORK_DIR", DATA_DIR / "work"))  # geçici dosyalar (Modal: yerel disk)
 DB_PATH = DATA_DIR / "jobs.sqlite3"
 AUDIT_LOG = DATA_DIR / "audit.log"
 
@@ -36,6 +36,9 @@ MOCK_MODE = os.getenv("AVS_MOCK", "auto")
 
 # Erişim şifresi: siteyi yerel ağa (telefon/tablet) açarken mutlaka ayarlayın.
 ACCESS_TOKEN = os.getenv("AVS_ACCESS_TOKEN", "")
+
+# İş kuyruğu: local = aynı süreçte tek GPU işçisi; modal = her iş ayrı Modal GPU konteynerinde
+QUEUE = os.getenv("AVS_QUEUE", "local")
 
 # Hat seçimleri
 LIPSYNC_ENGINE = os.getenv("AVS_LIPSYNC_ENGINE", "latentsync")  # latentsync | wav2lip | musetalk

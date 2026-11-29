@@ -31,7 +31,43 @@ kendi yüzünüzü koyun → Türkçe ses kaydınızı ekleyip dudakları senkro
 Wan tek seferde ~5 sn üretir; 10–20 sn videolar her parçanın son karesinden devam edilerek birleştirilir.
 Uzadıkça sahne tutarlılığı azalabilir.
 
-## Ücretsiz deneme (Google Colab / Kaggle)
+## Modal ile yayınlama (önerilen, aylık ücretsiz kredi)
+
+Güçlü bilgisayar gerekmez. Site [Modal](https://modal.com)'da çalışır, telefondan açılan **kalıcı** bir
+`https://…modal.run` adresi olur. GPU yalnızca bir iş çalışırken açılır, boşta ücret yazmaz.
+Modal'ın Starter planı her ay **30 $ ücretsiz kredi** verir.
+
+**Kurulum (yalnızca tarayıcı ile, telefondan da olur):**
+1. [modal.com](https://modal.com)'da GitHub hesabınızla ücretsiz hesap açın.
+2. Modal'da **Settings → API Tokens → New Token** deyin; çıkan `Token ID` ve `Token Secret`'ı not edin.
+3. GitHub'da bu repoda **Settings → Secrets and variables → Actions → New repository secret** ile üç sır ekleyin:
+   `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` ve `AVS_ACCESS_TOKEN` (siteye giriş şifreniz).
+4. **Actions → "Modal'a yayınla" → Run workflow** deyin. İlk seferde modeller indiği için 45-90 dk sürer.
+5. Bitince iş özetinde (Summary) site adresi yazar. Telefonda açın, şifreyi girin, "Ana ekrana ekle" deyin.
+
+Kod güncellendiğinde aynı işi "Modelleri indir" kutusu kapalı olarak çalıştırmanız yeterli (~5 dk).
+Bilgisayardan isterseniz: `pip install modal && modal setup`, sonra `modal run modal_app.py::download` ve `modal deploy modal_app.py`.
+
+**30 $ ne kadar yeter? (tahmini)** İşler L4 GPU'da (24 GB) çalışır: GPU + 4 çekirdek + 32 GB RAM ≈ **1,25 $/saat**,
+yani ayda **~24 saat GPU**. Her işin başında GPU'nun açılması ve modellerin yüklenmesi 1-3 dk sürer, bu da ücrete dahildir.
+
+| İş | Yaklaşık süre | Yaklaşık maliyet |
+|---|---|---|
+| 20 sn yüz değiştirme | 2-4 dk | 0,05-0,08 $ |
+| Metinden görsel / görsel düzenleme | 1-3 dk | 0,02-0,06 $ |
+| Ses + dudak senkronizasyonu (20 sn) | 3-6 dk | 0,06-0,12 $ |
+| 5 sn video (480p) | 6-10 dk | 0,12-0,20 $ |
+| 20 sn video (480p) | 25-40 dk | 0,5-0,8 $ |
+
+Arayüz ayrı, ucuz bir CPU konteynerinde çalışır (açıkken ~0,06 $/saat, 5 dk boşta kalınca kapanır).
+GPU tipi `AVS_MODAL_GPU` ile değiştirilebilir (`L40S`, `A100` daha hızlı ama daha pahalı).
+Modal'ın kullanım koşulları; başkalarının kişilik haklarını ihlal eden, yanıltıcı ya da müstehcen içeriği yasaklar.
+Rıza onayı ve filigran bu yüzden kapatılamaz.
+
+## Ücretsiz deneme (Google Colab / Kaggle) — önerilmez
+
+> ⚠️ Google, Colab'da deepfake üretimini yasaklıyor; Kaggle'da da yüz değiştirme modelleri indirilirken oturumlar
+> birkaç dakika içinde kapatıldı. Bu yüzden bu yol **önerilmez**; yukarıdaki Modal kurulumunu kullanın.
 
 Kendi GPU'nuz yoksa ücretsiz bulut GPU'sunda deneyebilirsiniz. Kurulum tek tıkla başlar ve sonunda
 telefon, tablet ya da bilgisayardan açılabilen geçici bir `https://….trycloudflare.com` adresi ve şifre verir.

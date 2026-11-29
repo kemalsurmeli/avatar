@@ -1,0 +1,116 @@
+"""avatar-ses'i Modal'da çalıştırır: kalıcı https adresi, kullanıldıkça açılan GPU.
+
+  web       : arayüz + API, ucuz CPU konteyneri, kalıcı adres (https://<hesap>--avatar-ses-web.modal.run)
+  run_job   : her iş için açılan L4 GPU (24 GB) konteyneri; iş bitince kapanır (boşta ücret yok)
+  download  : modelleri bir kez "avatar-ses-models" deposuna indirir
+  purge     : 6 saatte bir süresi dolan dosyaları siler
+
+Kurulum (bilgisayar gerekmez): README'deki "Modal ile yayınlama" adımları (GitHub Actions).
+Elle:   pip install modal && modal setup
+        modal secret create avatar-ses AVS_ACCESS_TOKEN=uzun-bir-sifre
+        modal run modal_app.py::download      # bir kez, ~30-60 dk
+        modal deploy modal_app.py
+"""
+import os
+
+import modal
+
+APP_NAME = "avatar-ses"
+GPU = os.environ.get("AVS_MODAL_GPU", "L4")  # L4 en ucuz 24 GB seçenek; daha hızlısı: "L40S", "A100"
+
+app = modal.App(APP_NAME)
+models_vol = modal.Volume.from_name("avatar-ses-models", create_if_missing=True)
+data_vol = modal.Volume.from_name("avatar-ses-data", create_if_missing=True)
+secret = modal.Secret.from_name("avatar-ses")
+
+ENV = {
+    "AVS_ROOT": "/app",
+    "AVS_DATA_DIR": "/data",
+    "AVS_MODELS_DIR": "/models",
+    "AVS_THIRD_PARTY_DIR": "/models/third_party",
+    "AVS_QUEUE": "modal",
+    "AVS_WORK_DIR": "/tmp/avs-work",
+    "AVS_MOCK": "auto",            # indirilmemiş model olursa o özellik MOCK çalışır
+    "AVS_DTYPE": "bfloat16",       # L4/L40S/A100 destekler
+    "AVS_T2I_MODEL": "sdxl",       # ücretsiz kredide hızlı açılış için hafif modeller
+    "AVS_EDIT_MODEL": "pix2pix",
+    "AVS_VIDEO_LONG_SIDE": "832",  # ~480p; 1280 = 720p (daha yavaş, daha pahalı)
+    "AVS_VIDEO_STEPS": "30",
+    "AVS_OUTPUT_TTL_HOURS": "48",
+    "AVS_LIVEPORTRAIT_PYTHON": "/venvs/liveportrait/bin/python",
+    "AVS_LATENTSYNC_PYTHON": "/venvs/latentsync/bin/python",
+    "COQUI_TOS_AGREED": "1",
+    "HF_HUB_DISABLE_PROGRESS_BARS": "1",
+    "HF_HOME": "/models/.hf",
+}
+
+image = (
+    modal.Image.from_registry("nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04", add_python="3.11")
+    .apt_install("ffmpeg", "git", "curl", "unzip", "build-essential", "libgl1", "libglib2.0-0",
+                 "fonts-dejavu-core")
+    .pip_install("uv")
+    .run_commands("uv pip install --system --compile-bytecode "
+                  "'fastapi>=0.110' 'uvicorn[standard]>=0.29' 'python-multipart>=0.0.9' "
+                  "'opencv-python-headless>=4.9' 'insightface==0.7.3' 'onnxruntime-gpu>=1.19' "
+                  "'torch>=2.4' 'torchaudio>=2.4' 'coqui-tts>=0.24' 'diffusers>=0.35' 'transformers>=4.51' "
+                  "'accelerate>=1.0' sentencepiece protobuf ftfy 'imageio[ffmpeg]' huggingface_hub modal")
+    # LivePortrait ve LatentSync kendi sürüm gereksinimleriyle ayrı ortamlarda (Python 3.10)
+    .run_commands(
+        "git clone -q --depth 1 https://github.com/KwaiVGI/LivePortrait /opt/src/LivePortrait",
+        "git clone -q --depth 1 https://github.com/bytedance/LatentSync /opt/src/LatentSync",
+        "uv venv -q --python 3.10 /venvs/liveportrait && "
+        "VIRTUAL_ENV=/venvs/liveportrait uv pip install -q -r /opt/src/LivePortrait/requirements.txt",
+        "uv venv -q --python 3.10 /venvs/latentsync && "
+        "VIRTUAL_ENV=/venvs/latentsync uv pip install -q -r /opt/src/LatentSync/requirements.txt",
+    )
+    .env(ENV)
+    .add_local_dir("backend", "/app/backend", ignore=["**/__pycache__"])
+    .add_local_dir("frontend", "/app/frontend")
+    .add_local_dir("scripts", "/app/scripts")
+)
+
+VOLUMES = {"/models": models_vol, "/data": data_vol}
+
+
+@app.function(image=image, volumes=VOLUMES, secrets=[secret], cpu=1.0, memory=2048,
+              scaledown_window=300, timeout=900)
+@modal.concurrent(max_inputs=50)
+@modal.asgi_app()
+def web():
+    import sys
+    sys.path.insert(0, "/app")
+    from backend.app.main import app as fastapi_app
+    return fastapi_app
+
+
+@app.function(image=image, volumes=VOLUMES, secrets=[secret], gpu=GPU, cpu=4.0, memory=32768,
+              timeout=2 * 3600, scaledown_window=60)
+def run_job(job_id: str):
+    import sys
+    sys.path.insert(0, "/app")
+    data_vol.reload()  # web konteynerinin kaydettiği girdileri gör
+    from backend.app import jobs
+    jobs.run_one(job_id)
+    data_vol.commit()  # çıktıyı web konteynerine görünür yap
+
+
+@app.function(image=image, volumes=VOLUMES, cpu=2.0, memory=4096, timeout=4 * 3600)
+def download(features: str = "swap,character,lipsync,tts,image,edit,video"):
+    """Modelleri kalıcı depoya indirir. Tekrar çalıştırılırsa yalnızca eksikleri indirir."""
+    import subprocess
+    want = set(features.split(","))
+    args = ["--free"] + [f"--no-{f}" for f in
+                         ("swap", "character", "lipsync", "tts", "image", "edit", "video") if f not in want]
+    subprocess.run(["bash", "/app/scripts/download_models.sh", *args], check=True, cwd="/app")
+    models_vol.commit()
+    print("Modeller hazır.")
+
+
+@app.function(image=image, volumes=VOLUMES, schedule=modal.Period(hours=6), timeout=600)
+def purge():
+    import sys
+    sys.path.insert(0, "/app")
+    data_vol.reload()
+    from backend.app import safety
+    print("silinen:", safety.purge_expired())
+    data_vol.commit()

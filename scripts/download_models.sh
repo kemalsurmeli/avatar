@@ -10,7 +10,7 @@
 #   --with-wav2lip | --with-musetalk   Ek dudak senkronizasyonu motorları
 set -uo pipefail
 cd "$(dirname "$0")/.."
-ROOT=$(pwd); M="$ROOT/models"; T="$ROOT/third_party"
+ROOT=$(pwd); M="${AVS_MODELS_DIR:-$ROOT/models}"; T="${AVS_THIRD_PARTY_DIR:-$ROOT/third_party}"
 mkdir -p "$M/insightface/models" "$T"
 python3 -c "import huggingface_hub" 2>/dev/null || pip install -q huggingface_hub
 HF="python3 scripts/hf_get.py"
