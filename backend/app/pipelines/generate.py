@@ -130,6 +130,14 @@ def _wan(kind: str):
     return _cache[key]
 
 
+def _step_cb(progress, lo: float, hi: float, steps: int):
+    """diffusers adım geri çağrısı: her gürültü giderme adımında ilerlemeyi bildirir."""
+    def cb(pipe, step, timestep, kwargs):
+        progress(lo + (hi - lo) * (step + 1) / max(steps, 1))
+        return kwargs
+    return cb
+
+
 def _segments(seconds: float) -> int:
     seconds = min(max(seconds, 2.0), config.MAX_SECONDS)
     # Yukarı yuvarlanır; fazlası son adımda istenen süreye kırpılır
@@ -157,6 +165,7 @@ def image_to_video(image: Path, prompt: str, dst: Path, seconds: float = 5, seed
         return _mock_video(image, dst, seconds)
     from diffusers.utils import export_to_video
     from PIL import Image
+    progress(0.01)  # model yükleniyor
     pipe = _wan("i2v")
     n = _segments(seconds)
     parts, start = [], Image.open(image).convert("RGB")
@@ -164,7 +173,9 @@ def image_to_video(image: Path, prompt: str, dst: Path, seconds: float = 5, seed
     for i in range(n):
         frames = pipe(image=start.resize((w, h)), prompt=prompt, negative_prompt=NEGATIVE, width=w, height=h,
                       num_frames=WAN_SEGMENT_FRAMES, guidance_scale=5.0, num_inference_steps=config.VIDEO_STEPS,
-                      generator=_seed(None if seed is None else seed + i)).frames[0]
+                      generator=_seed(None if seed is None else seed + i),
+                      callback_on_step_end=_step_cb(progress, 0.02 + 0.97 * i / n, 0.02 + 0.97 * (i + 1) / n,
+                                                    config.VIDEO_STEPS)).frames[0]
         part = dst.parent / f"seg{i}.mp4"
         export_to_video(frames, str(part), fps=WAN_FPS)
         parts.append(part)
@@ -180,16 +191,20 @@ def text_to_video(prompt: str, dst: Path, seconds: float = 5, aspect: str = "16:
         return _mock_video(img, dst, seconds)
     from diffusers.utils import export_to_video
     w, h = _size(aspect, config.VIDEO_LONG_SIDE)
+    n = _segments(seconds)
+    progress(0.01)  # model yükleniyor
     frames = _wan("t2v")(prompt=prompt, negative_prompt=NEGATIVE, width=w, height=h,
                          num_frames=WAN_SEGMENT_FRAMES, guidance_scale=5.0, num_inference_steps=config.VIDEO_STEPS,
-                         generator=_seed(seed)).frames[0]
+                         generator=_seed(seed),
+                         callback_on_step_end=_step_cb(progress, 0.02, 0.02 + 0.97 / n, config.VIDEO_STEPS)).frames[0]
     first = dst.parent / "t2v_first.mp4"
     export_to_video(frames, str(first), fps=WAN_FPS)
     if _segments(seconds) == 1:
         return first.rename(dst)
-    progress(1 / _segments(seconds))
+    base = 0.02 + 0.97 / n
     rest = image_to_video(_last_frame(first, dst.parent / "t2v_last.png"), prompt, dst.parent / "t2v_rest.mp4",
-                          seconds - WAN_SEGMENT_FRAMES / WAN_FPS, seed)
+                          seconds - WAN_SEGMENT_FRAMES / WAN_FPS, seed,
+                          lambda x: progress(base + (1 - base) * x))
     return _concat([first, rest], dst)
 
 

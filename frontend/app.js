@@ -291,7 +291,10 @@ async function poll(id) {
     if (r.status === 404) { localStorage.removeItem("avs_last_job"); $("#status").hidden = true; return; }
     j = await r.json();
   } catch { pollTimer = setTimeout(() => poll(id), 3000); return; }
-  $("#stage").textContent = j.status === "queued" ? `sırada (${j.queue_position})` : j.stage;
+  const mins = j.waited != null ? ` · ${Math.floor(j.waited / 60)} dk ${j.waited % 60} sn` : "";
+  const pct = j.status === "running" && j.progress > 0 ? ` · %${Math.round(j.progress * 100)}` : "";
+  $("#stage").textContent = (j.status === "queued" && j.queue_position > 0
+    ? `sırada (önünüzde ${j.queue_position} iş)` : (j.stage || "sırada")) + pct + mins;
   $("#bar").value = j.progress || 0;
   if (j.status === "error") { localStorage.removeItem("avs_last_job"); return fail(j.error); }
   if (j.status === "done") {

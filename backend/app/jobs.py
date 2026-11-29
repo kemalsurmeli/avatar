@@ -40,7 +40,7 @@ def create(mode: str, params: dict) -> str:
     if _remote():
         from . import remote_queue
         remote_queue.put({"id": job_id, "created": time.time(), "mode": mode, "params": params,
-                          "status": "queued", "progress": 0.0, "stage": "sırada (GPU açılıyor)",
+                          "status": "queued", "progress": 0.0, "stage": "GPU bekleniyor (ilk açılış 1-3 dk)",
                           "error": None, "output": None})
         remote_queue.commit()  # yüklenen dosyalar GPU konteynerine görünsün
         remote_queue.spawn(job_id)
@@ -57,7 +57,7 @@ def get(job_id: str) -> dict | None:
         from . import remote_queue
         d = remote_queue.get(job_id)
         if d is not None:
-            d = dict(d, queue_position=0)
+            d = dict(remote_queue.check_call(d), queue_position=0)
         return d
     with _db() as con:
         row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -131,11 +131,11 @@ def process(job_id: str) -> Path:
         return _finish(job_id, generate.edit_image(Path(p["target"]), p["prompt"], work / "edit.png", seed))
     if mode == "i2v":
         out = generate.image_to_video(Path(p["target"]), p["prompt"], work / "i2v.mp4", seconds, seed,
-                                      stage("görsel canlandırılıyor", 0.05, 0.92))
+                                      stage("model yükleniyor, görsel canlandırılıyor", 0.05, 0.92))
         return _finish(job_id, out, seconds)
     if mode == "t2v":
         out = generate.text_to_video(p["prompt"], work / "t2v.mp4", seconds, p.get("aspect", "16:9"), seed,
-                                     stage("video üretiliyor", 0.05, 0.92))
+                                     stage("model yükleniyor, video üretiliyor", 0.05, 0.92))
         return _finish(job_id, out, seconds)
     if mode == "v2v":
         stage("video tarife göre değiştiriliyor", 0.05, 0.92)

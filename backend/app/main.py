@@ -1,5 +1,6 @@
 """avatar-ses: offline yüz/karakter değiştirme + çok dilli dudak senkronizasyonu."""
 import hmac
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -173,6 +174,7 @@ def job_status(job_id: str):
     d = {k: job[k] for k in ("id", "mode", "status", "progress", "stage", "error", "queue_position")}
     d["output_kind"] = media.kind_of(Path(job["output"])) if job["output"] else None
     d["prompt"] = job["params"].get("prompt", "")
+    d["waited"] = round(time.time() - job.get("created", time.time())) if job.get("created") else None
     return d
 
 

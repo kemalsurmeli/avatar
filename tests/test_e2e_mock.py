@@ -224,3 +224,25 @@ def test_modal_queue_mode(monkeypatch):
         assert r.status_code == 200, r.text
         assert _wait(c, r.json()["id"])["status"] == "done"
         assert c.get(f"/api/jobs/{r.json()['id']}/result").status_code == 200
+
+
+def test_modal_failed_gpu_call_surfaces_error(monkeypatch):
+    """GPU çağrısı çökerse iş 'sırada' takılı kalmaz, hata olarak görünür."""
+    import types
+    from backend.app import remote_queue
+    store = {"j1": {"id": "j1", "status": "queued", "call_id": "fc-1", "stage": "x"},
+             "j2": {"id": "j2", "status": "queued", "call_id": "fc-2", "stage": "x"}}
+    monkeypatch.setattr(remote_queue, "get", lambda jid: dict(store[jid]))
+    monkeypatch.setattr(remote_queue, "put", lambda job: store.__setitem__(job["id"], job))
+
+    class Call:
+        def __init__(self, cid): self.cid = cid
+        def get(self, timeout=0):
+            if self.cid == "fc-1":
+                raise RuntimeError("CUDA out of memory")
+            raise TimeoutError()
+    fake = types.SimpleNamespace(FunctionCall=types.SimpleNamespace(from_id=Call))
+    monkeypatch.setattr(remote_queue, "_modal", lambda: fake)
+    j1 = remote_queue.check_call(remote_queue.get("j1"))
+    assert j1["status"] == "error" and "CUDA out of memory" in j1["error"]
+    assert remote_queue.check_call(remote_queue.get("j2"))["status"] == "queued"
