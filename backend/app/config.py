@@ -19,6 +19,16 @@ OUTPUT_FPS = int(os.getenv("AVS_OUTPUT_FPS", "25"))
 OUTPUT_TTL_HOURS = float(os.getenv("AVS_OUTPUT_TTL_HOURS", "24"))
 WATERMARK_TEXT = os.getenv("AVS_WATERMARK_TEXT", "AI ile uretildi")
 DEVICE = os.getenv("AVS_DEVICE", "cuda")  # cuda | cpu
+# T4/P100 (Colab/Kaggle) bfloat16 desteklemez: orada AVS_DTYPE=float16 kullanın.
+DTYPE = os.getenv("AVS_DTYPE", "bfloat16")  # bfloat16 | float16 | float32
+
+# Tarifle üretim model seçimleri (ücretsiz GPU için hafif seçenekler var)
+T2I_MODEL = os.getenv("AVS_T2I_MODEL", "flux")       # flux | sdxl
+EDIT_MODEL = os.getenv("AVS_EDIT_MODEL", "qwen")     # qwen | pix2pix
+VIDEO_LONG_SIDE = int(os.getenv("AVS_VIDEO_LONG_SIDE", "1280"))  # 832 = 480p, ücretsiz GPU için
+VIDEO_STEPS = int(os.getenv("AVS_VIDEO_STEPS", "40"))
+# Az RAM/VRAM (Colab/Kaggle): her işten sonra yüklü modelleri bellekten boşalt
+LOW_MEMORY = os.getenv("AVS_LOW_MEMORY", "0") == "1"
 
 # MOCK modu: modeller kurulu değilken arayüzü ve iş akışını denemek için.
 # "auto" -> model dosyası yoksa mock'a düşer, "1" -> her zaman mock, "0" -> asla.

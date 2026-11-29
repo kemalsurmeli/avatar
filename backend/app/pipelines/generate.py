@@ -18,6 +18,8 @@ from .base import use_mock
 
 FLUX_DIR = config.MODELS_DIR / "FLUX.1-schnell"
 QWEN_EDIT_DIR = config.MODELS_DIR / "Qwen-Image-Edit"
+SDXL_DIR = config.MODELS_DIR / "sdxl-base-1.0"           # hafif: ~7 GB, T4'te çalışır
+PIX2PIX_DIR = config.MODELS_DIR / "instruct-pix2pix"     # hafif düzenleme: ~3 GB
 WAN_DIR = config.MODELS_DIR / "Wan2.2-TI2V-5B-Diffusers"
 
 WAN_FPS = 24
@@ -31,7 +33,9 @@ _cache: dict = {}
 
 def _dtype():
     import torch
-    return torch.bfloat16 if config.DEVICE == "cuda" else torch.float32
+    if config.DEVICE != "cuda":
+        return torch.float32
+    return getattr(torch, config.DTYPE)
 
 
 def _place(pipe):
@@ -59,6 +63,18 @@ def _seed(seed: int | None):
 
 def text_to_image(prompt: str, dst: Path, aspect: str = "1:1", seed: int | None = None) -> Path:
     w, h = _size(aspect, 1024)
+    if config.T2I_MODEL == "sdxl":
+        if use_mock([SDXL_DIR / "model_index.json"]):
+            return _mock_image(prompt, dst, w, h)
+        if "sdxl" not in _cache:
+            from diffusers import StableDiffusionXLPipeline
+            _cache["sdxl"] = _place(StableDiffusionXLPipeline.from_pretrained(
+                SDXL_DIR, torch_dtype=_dtype(), use_safetensors=True,
+                variant="fp16" if config.DTYPE == "float16" else None))
+        img = _cache["sdxl"](prompt, negative_prompt=NEGATIVE, width=w, height=h, num_inference_steps=28,
+                             guidance_scale=6.0, generator=_seed(seed)).images[0]
+        img.save(dst)
+        return dst
     if use_mock([FLUX_DIR / "model_index.json"]):
         return _mock_image(prompt, dst, w, h)
     if "flux" not in _cache:
@@ -72,6 +88,20 @@ def text_to_image(prompt: str, dst: Path, aspect: str = "1:1", seed: int | None 
 
 def edit_image(image: Path, prompt: str, dst: Path, seed: int | None = None) -> Path:
     """Görseli tarife göre düzenler: 'arka planı gece yap', 'kırmızı ceket giydir', 'anime stiline çevir'..."""
+    if config.EDIT_MODEL == "pix2pix":
+        if use_mock([PIX2PIX_DIR / "model_index.json"]):
+            return _mock_image(prompt, dst, base=image)
+        if "pix2pix" not in _cache:
+            from diffusers import StableDiffusionInstructPix2PixPipeline
+            _cache["pix2pix"] = _place(StableDiffusionInstructPix2PixPipeline.from_pretrained(
+                PIX2PIX_DIR, torch_dtype=_dtype(), safety_checker=None))
+        from PIL import Image
+        src = Image.open(image).convert("RGB")
+        src.thumbnail((768, 768))
+        out = _cache["pix2pix"](prompt, image=src, num_inference_steps=30, image_guidance_scale=1.5,
+                                guidance_scale=7.5, generator=_seed(seed)).images[0]
+        out.save(dst)
+        return dst
     if use_mock([QWEN_EDIT_DIR / "model_index.json"]):
         return _mock_image(prompt, dst, base=image)
     if "qwen_edit" not in _cache:
@@ -128,10 +158,10 @@ def image_to_video(image: Path, prompt: str, dst: Path, seconds: float = 5, seed
     pipe = _wan("i2v")
     n = _segments(seconds)
     parts, start = [], Image.open(image).convert("RGB")
-    w, h = _size("16:9" if start.width >= start.height else "9:16", 1280)
+    w, h = _size("16:9" if start.width >= start.height else "9:16", config.VIDEO_LONG_SIDE)
     for i in range(n):
         frames = pipe(image=start.resize((w, h)), prompt=prompt, negative_prompt=NEGATIVE, width=w, height=h,
-                      num_frames=WAN_SEGMENT_FRAMES, guidance_scale=5.0, num_inference_steps=40,
+                      num_frames=WAN_SEGMENT_FRAMES, guidance_scale=5.0, num_inference_steps=config.VIDEO_STEPS,
                       generator=_seed(None if seed is None else seed + i)).frames[0]
         part = dst.parent / f"seg{i}.mp4"
         export_to_video(frames, str(part), fps=WAN_FPS)
@@ -147,9 +177,9 @@ def text_to_video(prompt: str, dst: Path, seconds: float = 5, aspect: str = "16:
         img = _mock_image(prompt, dst.with_suffix(".png"), *_size(aspect, 1280))
         return _mock_video(img, dst, seconds)
     from diffusers.utils import export_to_video
-    w, h = _size(aspect, 1280)
+    w, h = _size(aspect, config.VIDEO_LONG_SIDE)
     frames = _wan("t2v")(prompt=prompt, negative_prompt=NEGATIVE, width=w, height=h,
-                         num_frames=WAN_SEGMENT_FRAMES, guidance_scale=5.0, num_inference_steps=40,
+                         num_frames=WAN_SEGMENT_FRAMES, guidance_scale=5.0, num_inference_steps=config.VIDEO_STEPS,
                          generator=_seed(seed)).frames[0]
     first = dst.parent / "t2v_first.mp4"
     export_to_video(frames, str(first), fps=WAN_FPS)
@@ -171,7 +201,7 @@ def video_to_video(video: Path, prompt: str, dst: Path, strength: float = 0.6, s
     w, h = frames[0].size
     w, h = (w * 704 // max(w, h)) // 32 * 32 or 32, (h * 704 // max(w, h)) // 32 * 32 or 32
     out = _wan("v2v")(video=[f.resize((w, h)) for f in frames], prompt=prompt, negative_prompt=NEGATIVE,
-                      width=w, height=h, strength=strength, guidance_scale=5.0, num_inference_steps=40,
+                      width=w, height=h, strength=strength, guidance_scale=5.0, num_inference_steps=config.VIDEO_STEPS,
                       generator=_seed(seed)).frames[0]
     export_to_video(out, str(dst), fps=WAN_FPS)
     return dst

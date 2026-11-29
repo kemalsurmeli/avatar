@@ -176,7 +176,21 @@ def worker_loop():
             _update(job_id, status="error", error=str(e)[:2000], stage="hata")
             safety.audit("job_error", job_id, error=str(e)[:300])
         finally:
+            if config.LOW_MEMORY:
+                _free_models()
             _q.task_done()
+
+
+def _free_models():
+    import gc
+    for mod in (generate, faceswap, tts):
+        mod._cache.clear()
+    gc.collect()
+    try:
+        import torch
+        torch.cuda.empty_cache()
+    except Exception:  # torch yoksa (MOCK) sorun değil
+        pass
 
 
 def start_worker():

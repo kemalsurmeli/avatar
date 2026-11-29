@@ -31,6 +31,27 @@ kendi yüzünüzü koyun → Türkçe ses kaydınızı ekleyip dudakları senkro
 Wan tek seferde ~5 sn üretir; 10–20 sn videolar her parçanın son karesinden devam edilerek birleştirilir.
 Uzadıkça sahne tutarlılığı azalabilir.
 
+## Ücretsiz deneme (Google Colab / Kaggle)
+
+Kendi GPU'nuz yoksa ücretsiz bulut GPU'sunda deneyebilirsiniz. Kurulum tek tıkla başlar ve sonunda
+telefon, tablet ya da bilgisayardan açılabilen geçici bir `https://….trycloudflare.com` adresi ve şifre verir.
+
+| | Colab (T4) | Kaggle (T4 / P100) |
+|---|---|---|
+| Aç | [![Colab'da aç](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kemalsurmeli/avatar/blob/main/notebooks/colab.ipynb) | [![Kaggle'da aç](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/kemalsurmeli/avatar/blob/main/notebooks/kaggle.ipynb) |
+| Yüz/karakter değiştirme, ses, dudak senkronizasyonu | ✓ | ✓ |
+| Metinden görsel (SDXL), görsel düzenleme (InstructPix2Pix) | ✓ | ✓ |
+| Görselden/metinden video (Wan2.2, 480p) | ✗ (RAM yetmez) | ✓ (yavaş) |
+| İlk kurulum | 15–25 dk | 25–40 dk |
+
+1. Colab: **Çalışma zamanı → Çalışma zamanı türünü değiştir → T4 GPU**. Kaggle: **Accelerator: GPU**, **Internet: On** (telefon doğrulaması gerekir).
+2. **Tümünü çalıştır** (Run all).
+3. En alttaki adresi telefonda açın, şifreyi girin.
+
+Not defteri açık kaldığı sürece site çalışır; kapatınca adres ve dosyalar silinir. Ücretsiz sürüm,
+güçlü GPU kurulumuna göre daha hafif modeller (SDXL, InstructPix2Pix, 480p video) kullanır.
+Ayrıntı: `scripts/cloud_start.sh`.
+
 ## Hızlı deneme (GPU/model gerekmez — MOCK modu)
 
 ```bash
@@ -89,6 +110,12 @@ HTTPS gerektirir; bu yüzden 8443 portu kullanılır.
 | `AVS_OUTPUT_TTL_HOURS` | `24` | Yüklemeler/çıktılar bu süre sonra silinir |
 | `AVS_WATERMARK_TEXT` | `AI ile uretildi` | Görünür filigran metni |
 | `AVS_ACCESS_TOKEN` | (boş) | Ayarlıysa tüm API uçları şifre ister. Yerel ağa açarken zorunlu |
+| `AVS_DTYPE` | `bfloat16` | T4/P100 için `float16` |
+| `AVS_T2I_MODEL` | `flux` | `flux` / `sdxl` (hafif) |
+| `AVS_EDIT_MODEL` | `qwen` | `qwen` / `pix2pix` (hafif) |
+| `AVS_VIDEO_LONG_SIDE` | `1280` | Video uzun kenarı; `832` ≈ 480p |
+| `AVS_VIDEO_STEPS` | `40` | Video adım sayısı (az = hızlı, düşük kalite) |
+| `AVS_LOW_MEMORY` | `0` | `1`: her işten sonra modelleri bellekten boşalt |
 | `AVS_DEVICE` | `cuda` | `cuda` / `cpu` (CPU çok yavaştır) |
 
 ## Akış
@@ -122,6 +149,8 @@ API'de `target_job` / `reference_job` alanları önceki bir işin çıktısını
 | LatentSync | Apache-2.0 |
 | MuseTalk | MIT |
 | GFPGAN | Apache-2.0 |
+| SDXL base 1.0 | CreativeML Open RAIL++-M (ticari kullanıma izin verir, kullanım kısıtlarıyla) |
+| InstructPix2Pix | MIT (kod); SD 1.5 tabanlı ağırlıklar CreativeML OpenRAIL-M |
 | FLUX.1-schnell | Apache-2.0 |
 | Qwen-Image-Edit | Apache-2.0 |
 | Wan2.2-TI2V-5B | Apache-2.0 |
