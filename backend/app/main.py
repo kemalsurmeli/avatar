@@ -12,7 +12,8 @@ from . import config, jobs, media, safety
 from .pipelines import lipsync, tts
 
 FRONTEND = config.ROOT / "frontend"
-MODES = {"faceswap", "character", "lipsync"}
+MODES = {"t2i", "edit", "i2v", "t2v", "v2v", "faceswap", "character", "audio"}
+ASPECTS = {"16:9", "9:16", "1:1", "4:3", "3:4"}
 
 
 @asynccontextmanager
@@ -73,50 +74,89 @@ def info():
     }
 
 
+def _from_job(job_id: str) -> Path | None:
+    """Zincirleme: önceki bir işin çıktısını yeni işin girdisi olarak kullan."""
+    if not job_id:
+        return None
+    job = jobs.get(job_id)
+    if not job or job["status"] != "done" or not job["output"] or not Path(job["output"]).exists():
+        raise HTTPException(400, "Seçilen önceki çıktı bulunamadı ya da süresi doldu.")
+    return Path(job["output"])
+
+
 @app.post("/api/jobs")
 async def create_job(
     request: Request,
     mode: str = Form(...),
     consent: bool = Form(False),
-    target: UploadFile = File(...),
+    target: UploadFile | None = File(None),
+    target_job: str = Form(""),
     reference: UploadFile | None = File(None),
+    reference_job: str = Form(""),
     audio: UploadFile | None = File(None),
     voice_ref: UploadFile | None = File(None),
+    prompt: str = Form(""),
+    aspect: str = Form("16:9"),
+    seconds: float = Form(5.0),
+    seed: str = Form(""),
     text: str = Form(""),
     language: str = Form("tr"),
+    sync: bool = Form(True),
+    fit: str = Form("video"),
     lipsync_engine: str = Form(""),
     all_faces: bool = Form(False),
 ):
+    mode = "audio" if mode == "lipsync" else mode
     if mode not in MODES:
         raise HTTPException(400, "Geçersiz mod.")
     if not consent:
-        raise HTTPException(400, "Rıza beyanını onaylamadan video üretilemez.")
+        raise HTTPException(400, "Kullanım koşullarını onaylamadan üretim yapılamaz.")
     if lipsync_engine and lipsync_engine not in lipsync.ENGINES:
         raise HTTPException(400, "Geçersiz dudak senkronizasyonu motoru.")
     if text and language not in tts.LANGUAGES:
         raise HTTPException(400, "Desteklenmeyen dil.")
-    if len(text) > 400:
-        raise HTTPException(400, "Metin en fazla 400 karakter olabilir (~20 sn).")
+    if len(text) > 400 or len(prompt) > 1000:
+        raise HTTPException(400, "Metin çok uzun.")
+    if aspect not in ASPECTS:
+        raise HTTPException(400, "Geçersiz en-boy oranı.")
+    if fit not in ("video", "audio"):
+        raise HTTPException(400, "Geçersiz ses uyumu.")
+    try:
+        safety.check_prompt(prompt)
+        safety.check_prompt(text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
     visual = media.IMAGE_EXT | media.VIDEO_EXT
-    files = {"target": await _save(target, visual)}
-    files["reference"] = await _save(reference, visual)
-    files["audio"] = await _save(audio, media.AUDIO_EXT | media.VIDEO_EXT)
-    files["voice_ref"] = await _save(voice_ref, media.AUDIO_EXT)
+    files = {
+        "target": await _save(target, visual) or _from_job(target_job),
+        "reference": await _save(reference, visual) or _from_job(reference_job),
+        "audio": await _save(audio, media.AUDIO_EXT | media.VIDEO_EXT),
+        "voice_ref": await _save(voice_ref, media.AUDIO_EXT),
+    }
+    tkind = media.kind_of(files["target"]) if files["target"] else None
 
+    need_prompt = mode in {"t2i", "edit", "i2v", "t2v", "v2v"}
+    if need_prompt and not prompt.strip():
+        raise HTTPException(400, "Ne üretmek istediğinizi tarif edin.")
+    if mode != "t2i" and mode != "t2v" and not files["target"]:
+        raise HTTPException(400, "Bir görsel ya da video seçin.")
+    if mode in {"edit", "i2v"} and tkind != "image":
+        raise HTTPException(400, "Bu adım için bir görsel gerekli.")
+    if mode in {"v2v", "character"} and tkind != "video":
+        raise HTTPException(400, "Bu adım için bir video gerekli.")
     if mode in {"faceswap", "character"} and not files["reference"]:
-        raise HTTPException(400, "Bu mod için referans yüz/karakter görseli gerekli.")
-    if mode == "character" and media.kind_of(files["target"]) != "video":
-        raise HTTPException(400, "Karakter değiştirmede hedef, hareketi verecek bir video olmalı.")
-    if mode == "lipsync" and not (files["audio"] or text.strip()):
-        raise HTTPException(400, "Dudak senkronizasyonu için ses dosyası ya da metin girin.")
+        raise HTTPException(400, "Referans yüz/karakter görseli gerekli.")
+    if mode == "audio" and not (files["audio"] or text.strip()):
+        raise HTTPException(400, "Ses dosyası, kayıt ya da metin gerekli.")
 
     params = {k: str(v) for k, v in files.items() if v}
-    params.update(text=text.strip(), language=language, lipsync_engine=lipsync_engine,
-                  all_faces=all_faces)
+    params.update(prompt=prompt.strip(), aspect=aspect, seconds=min(max(seconds, 1.0), config.MAX_SECONDS),
+                  seed=seed, text=text.strip(), language=language, sync=sync, fit=fit,
+                  lipsync_engine=lipsync_engine, all_faces=all_faces, target_job=target_job)
     job_id = jobs.create(mode, params)
     safety.audit("job_created", job_id, request.client.host if request.client else None,
-                 {k: v for k, v in files.items() if v}, mode=mode, consent=True)
+                 {k: v for k, v in files.items() if v}, mode=mode, consent=True, prompt=prompt[:300])
     return {"id": job_id}
 
 
@@ -125,7 +165,10 @@ def job_status(job_id: str):
     job = jobs.get(job_id)
     if not job:
         raise HTTPException(404, "İş bulunamadı.")
-    return {k: job[k] for k in ("id", "mode", "status", "progress", "stage", "error", "queue_position")}
+    d = {k: job[k] for k in ("id", "mode", "status", "progress", "stage", "error", "queue_position")}
+    d["output_kind"] = media.kind_of(Path(job["output"])) if job["output"] else None
+    d["prompt"] = job["params"].get("prompt", "")
+    return d
 
 
 @app.get("/api/jobs/{job_id}/result")
@@ -133,7 +176,9 @@ def job_result(job_id: str):
     job = jobs.get(job_id)
     if not job or job["status"] != "done" or not Path(job["output"]).exists():
         raise HTTPException(404, "Sonuç hazır değil ya da süresi doldu.")
-    return FileResponse(job["output"], media_type="video/mp4", filename=f"avatar-ses-{job_id}.mp4")
+    out = Path(job["output"])
+    mt = "image/png" if out.suffix == ".png" else "video/mp4"
+    return FileResponse(out, media_type=mt, filename=f"avatar-ses-{job_id}{out.suffix}")
 
 
 @app.get("/sw.js")

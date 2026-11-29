@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tüm modelleri BİR KEZ indirir. Sonrasında site internet olmadan çalışır.
-# Kullanım: bash scripts/download_models.sh [--with-wav2lip] [--with-musetalk]
+# Kullanım: bash scripts/download_models.sh [--with-image-edit] [--with-wav2lip] [--with-musetalk]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd); M="$ROOT/models"; T="$ROOT/third_party"
@@ -28,11 +28,18 @@ huggingface-cli download ByteDance/LatentSync-1.5 whisper/tiny.pt latentsync_une
 echo "== TTS + ses klonlama: XTTS-v2"
 huggingface-cli download coqui/XTTS-v2 --local-dir "$M/XTTS-v2"
 
+echo "== Tarifle üretim: FLUX.1-schnell (metinden görsel) + Wan2.2-TI2V-5B (görselden/metinden video)"
+huggingface-cli download black-forest-labs/FLUX.1-schnell --local-dir "$M/FLUX.1-schnell" --exclude "flux1-schnell.safetensors" "ae.safetensors"
+huggingface-cli download Wan-AI/Wan2.2-TI2V-5B-Diffusers --local-dir "$M/Wan2.2-TI2V-5B-Diffusers"
+
 for arg in "$@"; do
   case $arg in
     --with-wav2lip)
       [ -d "$T/Wav2Lip" ] || git clone --depth 1 https://github.com/Rudrabha/Wav2Lip "$T/Wav2Lip"
       echo "!! wav2lip_gan.pth dosyasını $T/Wav2Lip/checkpoints/ altına elle koyun (resmi depodaki bağlantı)." ;;
+    --with-image-edit)
+      # ~58 GB; 24 GB+ VRAM ve bol RAM ister
+      huggingface-cli download Qwen/Qwen-Image-Edit --local-dir "$M/Qwen-Image-Edit" ;;
     --with-musetalk)
       [ -d "$T/MuseTalk" ] || git clone --depth 1 https://github.com/TMElyralab/MuseTalk "$T/MuseTalk"
       (cd "$T/MuseTalk" && bash download_weights.sh) ;;

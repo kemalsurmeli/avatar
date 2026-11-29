@@ -7,6 +7,7 @@
 - Süre sınırı (20 sn).
 """
 import hashlib
+import re
 import json
 import time
 from pathlib import Path
@@ -50,3 +51,18 @@ def purge_expired() -> int:
                     p.unlink(missing_ok=True)
                 n += 1
     return n
+
+
+# Açıkça yasak içerik için basit bir ön filtre (her dilde tam koruma sağlamaz; model tarafı
+# güvenlik filtresi ve insan denetimiyle birlikte düşünülmeli).
+_BLOCK = re.compile(
+    r"\b(child|kid|minor|underage|teen|loli|shota|çocuk|cocuk|reşit olmayan|resit olmayan|küçük kız|kucuk kiz)\b"
+    r".{0,40}\b(nude|naked|sex|sexual|porn|nsfw|çıplak|ciplak|seks|porno|erotik)\b"
+    r"|\b(nude|naked|sex|sexual|porn|nsfw|çıplak|ciplak|seks|porno|erotik)\b"
+    r".{0,40}\b(child|kid|minor|underage|teen|loli|shota|çocuk|cocuk|reşit olmayan|resit olmayan|küçük kız|kucuk kiz)\b",
+    re.IGNORECASE)
+
+
+def check_prompt(prompt: str) -> None:
+    if _BLOCK.search(prompt or ""):
+        raise ValueError("Bu tarif kullanım koşullarına aykırı içerik barındırıyor.")

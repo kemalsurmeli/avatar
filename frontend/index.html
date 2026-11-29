@@ -18,7 +18,7 @@
 <main>
   <header>
     <h1>avatar-ses</h1>
-    <p>Tamamen yerel çalışır. En fazla <b id="maxSec">20</b> saniyelik video üretir.</p>
+    <p>Tarif ederek görsel ve video üretin, yüz ya da karakter değiştirin, ses ekleyip dudakları senkronize edin. Tamamen yerel, en fazla <b id="maxSec">20</b> sn.</p>
     <p id="mockBanner" class="banner" hidden>MOCK modu: modeller kurulu değil, çıktılar sadece akışı göstermek içindir.</p>
   </header>
 
@@ -32,49 +32,87 @@
   </form>
 
   <form id="form" hidden>
-    <fieldset class="modes">
-      <legend>1. Ne yapmak istiyorsunuz?</legend>
+    <nav class="steps seg">
+      <label><input type="radio" name="step" value="create" checked><span>✨ Oluştur</span></label>
+      <label><input type="radio" name="step" value="swap"><span>🎭 Yüz / Karakter</span></label>
+      <label><input type="radio" name="step" value="audio"><span>🔊 Ses</span></label>
+    </nav>
+
+    <!-- 1. OLUŞTUR -->
+    <fieldset data-step="create">
+      <legend>Ne oluşturalım?</legend>
       <div class="seg">
-        <label><input type="radio" name="mode" value="faceswap" checked><span>Yüz değiştir</span></label>
-        <label><input type="radio" name="mode" value="character"><span>Karakter değiştir</span></label>
-        <label><input type="radio" name="mode" value="lipsync"><span>Konuştur</span></label>
+        <label><input type="radio" name="gen" value="t2i" checked><span>Metinden görsel</span></label>
+        <label><input type="radio" name="gen" value="edit"><span>Görseli düzenle</span></label>
+        <label><input type="radio" name="gen" value="i2v"><span>Görselden video</span></label>
+        <label><input type="radio" name="gen" value="t2v"><span>Metinden video</span></label>
+        <label><input type="radio" name="gen" value="v2v"><span>Videoyu değiştir <small>(deneysel)</small></span></label>
       </div>
     </fieldset>
 
-    <fieldset>
-      <legend>2. Dosyalar</legend>
-      <div class="drop" data-for="target">
-        <span class="label" id="targetLabel"></span>
-        <div class="preview"></div>
-        <div class="pick">
-          <button type="button" class="ghost" data-capture="video">🎥 Video çek</button>
-          <button type="button" class="ghost" data-capture="photo">📷 Fotoğraf çek</button>
-          <button type="button" class="ghost" data-capture="">🖼️ Galeriden seç</button>
-        </div>
-        <input type="file" name="target" accept="video/*,image/*" hidden>
+    <!-- 2. YÜZ / KARAKTER -->
+    <fieldset data-step="swap" hidden>
+      <legend>Ne değiştirelim?</legend>
+      <div class="seg">
+        <label><input type="radio" name="swapmode" value="faceswap" checked><span>Yüz değiştir</span></label>
+        <label><input type="radio" name="swapmode" value="character"><span>Karakter değiştir</span></label>
       </div>
-      <div class="drop" data-for="reference" id="refRow">
-        <span class="label" id="refLabel"></span>
+    </fieldset>
+
+    <fieldset id="inputs">
+      <legend>Girdiler</legend>
+      <div class="slot" data-name="target">
+        <span class="label"></span>
         <div class="preview"></div>
         <div class="pick">
-          <button type="button" class="ghost" data-capture="photo">📷 Fotoğraf çek</button>
-          <button type="button" class="ghost" data-capture="">🖼️ Galeriden seç</button>
+          <button type="button" class="ghost cam" data-capture="video">🎥 Video çek</button>
+          <button type="button" class="ghost cam" data-capture="photo">📷 Fotoğraf çek</button>
+          <button type="button" class="ghost" data-capture="">🖼️ Galeriden</button>
+          <button type="button" class="ghost" data-mine>📂 Çıktılarımdan</button>
         </div>
-        <input type="file" name="reference" accept="image/*,video/*" hidden>
+        <input type="file" name="target" hidden>
+      </div>
+      <div class="slot" data-name="reference">
+        <span class="label"></span>
+        <div class="preview"></div>
+        <div class="pick">
+          <button type="button" class="ghost cam" data-capture="photo">📷 Fotoğraf çek</button>
+          <button type="button" class="ghost" data-capture="">🖼️ Galeriden</button>
+          <button type="button" class="ghost" data-mine>📂 Çıktılarımdan</button>
+        </div>
+        <input type="file" name="reference" hidden>
       </div>
       <label class="check" id="allFacesRow"><input type="checkbox" name="all_faces"> Karedeki tüm yüzleri değiştir</label>
+
+      <div id="promptBox">
+        <label><span id="promptLabel">Tarif</span>
+          <textarea name="prompt" maxlength="1000" rows="4"></textarea></label>
+        <div class="row">
+          <label id="aspectRow">Oran
+            <select name="aspect">
+              <option value="16:9">16:9 yatay</option><option value="9:16">9:16 dikey (telefon)</option>
+              <option value="1:1">1:1 kare</option><option value="4:3">4:3</option><option value="3:4">3:4</option>
+            </select></label>
+          <label id="secondsRow">Süre: <b id="secVal">5</b> sn
+            <input type="range" name="seconds" min="5" max="20" step="5" value="5"></label>
+        </div>
+        <details><summary>Gelişmiş</summary>
+          <label>Tohum (aynı sonucu tekrar almak için, boş = rastgele) <input type="number" name="seed" inputmode="numeric"></label>
+        </details>
+      </div>
     </fieldset>
 
-    <fieldset>
-      <legend>3. Ses <small id="speechHint">(isteğe bağlı)</small></legend>
+    <!-- 3. SES -->
+    <fieldset id="speechBox">
+      <legend><span id="speechTitle">Ses</span> <small id="speechHint">(isteğe bağlı)</small></legend>
       <div class="seg">
-        <label><input type="radio" name="speech" value="none" checked><span>Orijinal</span></label>
+        <label id="speechNone"><input type="radio" name="speech" value="none" checked><span>Orijinal</span></label>
         <label><input type="radio" name="speech" value="file"><span>Ses dosyası</span></label>
         <label><input type="radio" name="speech" value="record"><span>Kaydet</span></label>
-        <label><input type="radio" name="speech" value="tts"><span>Metin</span></label>
+        <label><input type="radio" name="speech" value="tts"><span>Metinden ses</span></label>
       </div>
       <div id="speechFile" hidden>
-        <label class="file"><span>Konuşma sesi (herhangi bir dil)</span>
+        <label class="file"><span>Ses dosyası (mp3, wav, m4a… herhangi bir dil)</span>
           <input type="file" name="audio" accept="audio/*,video/*"></label>
       </div>
       <div id="speechRecord" hidden>
@@ -84,37 +122,50 @@
       </div>
       <div id="speechTts" hidden>
         <label>Dil <select name="language" id="language"></select></label>
-        <label>Metin <textarea name="text" maxlength="400" rows="3" placeholder="Videoda söylenecek metin…"></textarea></label>
-        <label class="file"><span>Ses klonlama için referans ses (6+ sn, isteğe bağlı)</span>
+        <label>Söylenecek metin <textarea name="text" maxlength="400" rows="3"></textarea></label>
+        <label class="file"><span>Ses klonlama için örnek ses (6+ sn, isteğe bağlı)</span>
           <input type="file" name="voice_ref" accept="audio/*"></label>
       </div>
-      <details id="engineRow" hidden>
-        <summary>Gelişmiş</summary>
-        <label>Dudak senkronizasyonu motoru <select name="lipsync_engine" id="engine"></select></label>
-      </details>
+      <div id="syncBox" hidden>
+        <label class="check"><input type="checkbox" name="sync" checked> Dudakları sesle senkronize et (her dilde)</label>
+        <label id="fitRow">Süre farklıysa
+          <select name="fit"><option value="video">Video süresi esas (ses kırpılır)</option>
+            <option value="audio">Ses süresi esas (video son karede bekler)</option></select></label>
+        <details><summary>Gelişmiş</summary>
+          <label>Dudak senkronizasyonu motoru <select name="lipsync_engine" id="engine"></select></label>
+        </details>
+      </div>
     </fieldset>
 
     <fieldset class="consent">
-      <legend>4. Onay</legend>
-      <label class="check"><input type="checkbox" name="consent" required> <span id="consentText"></span></label>
-      <p class="note">Tüm videolara “AI ile üretildi” filigranı eklenir ve dosyalar süre dolunca silinir.</p>
+      <label class="check"><input type="checkbox" name="consent"> <span id="consentText"></span></label>
+      <p class="note">Tüm çıktılara “AI ile üretildi” filigranı eklenir ve dosyalar süre dolunca silinir.</p>
     </fieldset>
 
-    <div class="sticky"><button type="submit" id="submit">Video üret</button></div>
+    <div class="sticky"><button type="submit" id="submit">Oluştur</button></div>
   </form>
 
   <section id="status" hidden>
     <h2>Durum</h2>
     <p id="stage">—</p>
     <progress id="bar" max="1" value="0"></progress>
-    <p class="note" id="bgNote">Ekranı kapatabilirsiniz, iş sunucuda devam eder. Geri döndüğünüzde sonuç burada olur.</p>
+    <p class="note" id="bgNote">Ekranı kapatabilirsiniz, iş sunucuda devam eder.</p>
     <p id="error" class="error" hidden></p>
-    <video id="result" controls playsinline hidden></video>
+    <div id="resultBox"></div>
+    <div id="next" hidden>
+      <p class="note">Sonraki adım:</p>
+      <div class="pick" id="nextBtns"></div>
+    </div>
     <div class="pick" id="actions" hidden>
       <a id="download" class="btn">⬇️ İndir</a>
       <button type="button" id="share" class="ghost" hidden>📤 Paylaş</button>
-      <button type="button" id="again" class="ghost">↺ Yeni video</button>
     </div>
+  </section>
+
+  <section id="mine" hidden>
+    <h2>Çıktılarım</h2>
+    <p class="note" id="minePickNote" hidden>Kullanmak istediğiniz çıktıya dokunun.</p>
+    <div class="grid" id="mineGrid"></div>
   </section>
 </main>
 <script src="app.js"></script>

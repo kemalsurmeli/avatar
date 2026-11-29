@@ -112,3 +112,27 @@ def watermark(src: Path, dst: Path, job_id: str) -> Path:
     ]
     run(args)
     return dst
+
+
+def watermark_image(src: Path, dst: Path) -> Path:
+    text = _drawtext_escape(config.WATERMARK_TEXT)
+    run(["ffmpeg", "-y", "-i", str(src), "-vf",
+         f"drawtext=text='{text}':fontcolor=white@0.75:fontsize=h/28:box=1:boxcolor=black@0.35:"
+         f"boxborderw=8:x=w-tw-20:y=h-th-20", "-frames:v", "1", "-update", "1", str(dst)])
+    return dst
+
+
+def add_audio(video: Path, audio: Path, dst: Path, fit: str = "video") -> Path:
+    """Sesi videoya ekler (dudak senkronizasyonu olmadan).
+    fit='video': ses video süresine kırpılır/sessizlikle doldurulur.
+    fit='audio': video, ses süresine kadar son karede bekletilir (en fazla MAX_SECONDS)."""
+    if fit == "audio":
+        extra = max(0.0, min(duration(audio), config.MAX_SECONDS) - duration(video))
+        run(["ffmpeg", "-y", "-i", str(video), "-i", str(audio), "-filter_complex",
+             f"[0:v]tpad=stop_mode=clone:stop_duration={extra:.2f}[v]", "-map", "[v]", "-map", "1:a:0",
+             "-t", str(config.MAX_SECONDS), "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+             "-preset", "veryfast", "-c:a", "aac", str(dst)])
+    else:
+        run(["ffmpeg", "-y", "-i", str(video), "-i", str(audio), "-filter_complex", "[1:a]apad[a]",
+             "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-shortest", str(dst)])
+    return dst

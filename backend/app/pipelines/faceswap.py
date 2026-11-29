@@ -93,3 +93,33 @@ def run(target_video: Path, source_face: Path, dst: Path, progress=lambda p: Non
     cap.release()
     out.release()
     return dst
+
+
+def run_image(target_image: Path, source_face: Path, dst: Path, all_faces: bool = False,
+              enhance: bool = True) -> Path:
+    """Tek bir fotoğraftaki yüz(ler)i değiştirir; çıktı görseldir."""
+    if use_mock([SWAPPER, INSIGHTFACE_ROOT / "models" / "buffalo_l"]):
+        img, ref = cv2.imread(str(target_image)), cv2.imread(str(source_face))
+        if ref is not None:
+            s = max(1, img.shape[0] // 4)
+            ref = cv2.resize(ref, (max(1, ref.shape[1] * s // ref.shape[0]), s))
+            if ref.shape[1] < img.shape[1]:
+                img[10:10 + s, 10:10 + ref.shape[1]] = ref
+        cv2.putText(img, "MOCK: faceswap", (10, img.shape[0] - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                    (0, 255, 255), 2, cv2.LINE_AA)
+        cv2.imwrite(str(dst), img)
+        return dst
+    app, swapper, enhancer = _load()
+    src = _source_face(app, source_face)
+    frame = cv2.imread(str(target_image))
+    faces = app.get(frame)
+    if not faces:
+        raise ValueError("Hedef görselde yüz bulunamadı.")
+    if not all_faces:
+        faces = [max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))]
+    for f in faces:
+        frame = swapper.get(frame, f, src, paste_back=True)
+    if enhance and enhancer is not None:
+        _, _, frame = enhancer.enhance(frame, has_aligned=False, only_center_face=not all_faces, paste_back=True)
+    cv2.imwrite(str(dst), frame)
+    return dst

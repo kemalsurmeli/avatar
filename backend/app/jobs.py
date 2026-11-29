@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import config, media, safety
-from .pipelines import character, faceswap, lipsync, tts
+from .pipelines import character, faceswap, generate, lipsync, tts
 
 _q: "queue.Queue[str]" = queue.Queue()
 _lock = threading.Lock()
@@ -57,62 +57,103 @@ def _update(job_id: str, **kw):
         con.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*kw.values(), job_id))
 
 
+def _speech(p: dict, work: Path, stage) -> Path | None:
+    """Yüklenen ses dosyası, mikrofon kaydı ya da yerel TTS."""
+    if p.get("audio"):
+        stage("ses hazırlanıyor", 0.0, 0.05)
+        return media.normalize_audio(Path(p["audio"]), work / "speech.wav")
+    if p.get("text"):
+        stage("metin seslendiriliyor (TTS)", 0.0, 0.15)
+        raw = tts.synthesize(p["text"], p.get("language", "tr"), work / "tts.wav",
+                             Path(p["voice_ref"]) if p.get("voice_ref") else None)
+        return media.normalize_audio(raw, work / "speech.wav")
+    return None
+
+
+def _to_video(target: Path, work: Path, seconds: float) -> Path:
+    if media.kind_of(target) == "image":
+        return media.image_to_video(target, work / "base.mp4", seconds)
+    return media.normalize_video(target, work / "base.mp4")
+
+
+def _finish(job_id: str, result: Path) -> Path:
+    """Zorunlu filigran + çıktı klasörüne taşıma."""
+    if media.kind_of(result) == "image":
+        out = config.OUTPUT_DIR / f"{job_id}.png"
+        return media.watermark_image(result, out)
+    out = config.OUTPUT_DIR / f"{job_id}.mp4"
+    return media.watermark(result, out, job_id)
+
+
 def process(job_id: str) -> Path:
     job = get(job_id)
     p = job["params"]
     mode = job["mode"]
     work = config.WORK_DIR / job_id
     work.mkdir(exist_ok=True)
+    seed = int(p["seed"]) if str(p.get("seed", "")).lstrip("-").isdigit() else None
+    seconds = float(p.get("seconds") or 5)
 
     def stage(name: str, lo: float, hi: float):
         _update(job_id, stage=name, progress=lo)
         return lambda x: _update(job_id, progress=lo + (hi - lo) * x)
 
-    # 1) Konuşma sesi (yüklenen ses ya da yerel TTS)
-    speech = None
-    if p.get("audio"):
-        stage("ses hazırlanıyor", 0.0, 0.05)
-        speech = media.normalize_audio(Path(p["audio"]), work / "speech.wav")
-    elif p.get("text"):
-        stage("metin seslendiriliyor (TTS)", 0.0, 0.15)
-        raw = tts.synthesize(p["text"], p.get("language", "tr"), work / "tts.wav",
-                             Path(p["voice_ref"]) if p.get("voice_ref") else None)
-        speech = media.normalize_audio(raw, work / "speech.wav")
-    if mode == "lipsync" and speech is None:
-        raise ValueError("Dudak senkronizasyonu için ses dosyası ya da metin gerekli.")
+    # ---- Tarifle üretim
+    if mode == "t2i":
+        stage("görsel üretiliyor", 0.05, 0.9)
+        return _finish(job_id, generate.text_to_image(p["prompt"], work / "t2i.png", p.get("aspect", "1:1"), seed))
+    if mode == "edit":
+        stage("görsel düzenleniyor", 0.05, 0.9)
+        return _finish(job_id, generate.edit_image(Path(p["target"]), p["prompt"], work / "edit.png", seed))
+    if mode == "i2v":
+        out = generate.image_to_video(Path(p["target"]), p["prompt"], work / "i2v.mp4", seconds, seed,
+                                      stage("görsel canlandırılıyor", 0.05, 0.92))
+        return _finish(job_id, out)
+    if mode == "t2v":
+        out = generate.text_to_video(p["prompt"], work / "t2v.mp4", seconds, p.get("aspect", "16:9"), seed,
+                                     stage("video üretiliyor", 0.05, 0.92))
+        return _finish(job_id, out)
+    if mode == "v2v":
+        stage("video tarife göre değiştiriliyor", 0.05, 0.92)
+        base = media.normalize_video(Path(p["target"]), work / "base.mp4")
+        out = generate.video_to_video(base, p["prompt"], work / "v2v.mp4", seed=seed)
+        return _finish(job_id, media.mux(out, media.extract_audio(base, work / "orig.wav"), work / "v2v_a.mp4"))
 
-    # 2) Hedef videoyu hazırla (görselse videoya çevir, 20 sn'ye kırp)
-    stage("video hazırlanıyor", 0.15, 0.2)
+    # ---- Yüz / karakter değiştirme ve ses
+    speech = _speech(p, work, stage)
     target = Path(p["target"])
-    if media.kind_of(target) == "image":
-        secs = media.duration(speech) if speech else 5.0
-        base = media.image_to_video(target, work / "base.mp4", secs)
-    else:
-        base = media.normalize_video(target, work / "base.mp4")
+    if mode == "audio" and speech is None:
+        raise ValueError("Ses dosyası, kayıt ya da metin gerekli.")
+
+    # Fotoğrafta yüz değiştirme, ses yoksa fotoğraf olarak kalır
+    if mode == "faceswap" and media.kind_of(target) == "image" and speech is None:
+        stage("yüz değiştiriliyor", 0.1, 0.9)
+        return _finish(job_id, faceswap.run_image(target, Path(p["reference"]), work / "swap.png",
+                                                  all_faces=bool(p.get("all_faces"))))
+
+    stage("video hazırlanıyor", 0.15, 0.2)
+    base = _to_video(target, work, media.duration(speech) if speech else 5.0)
     original_audio = media.extract_audio(base, work / "orig.wav")
 
-    # 3) Ana işlem
     video = base
     if mode == "faceswap":
         video = faceswap.run(base, Path(p["reference"]), work / "swapped.mp4",
-                             stage("yüz değiştiriliyor", 0.2, 0.65),
-                             all_faces=bool(p.get("all_faces")))
+                             stage("yüz değiştiriliyor", 0.2, 0.65), all_faces=bool(p.get("all_faces")))
     elif mode == "character":
         video = character.run(base, Path(p["reference"]), work / "character.mp4",
                               stage("karakter canlandırılıyor", 0.2, 0.65))
 
-    # 4) Dudak senkronizasyonu (yeni ses varsa)
-    if speech is not None:
-        synced = lipsync.run(video, speech, work / "synced.mp4", stage("dudak senkronizasyonu", 0.65, 0.92),
+    if speech is None:
+        result = media.mux(video, original_audio, work / "muxed.mp4")
+    elif p.get("sync", True):
+        result = lipsync.run(video, speech, work / "synced.mp4", stage("dudak senkronizasyonu", 0.65, 0.92),
                              engine=p.get("lipsync_engine") or None)
     else:
-        synced = media.mux(video, original_audio, work / "muxed.mp4")
+        stage("ses ekleniyor", 0.65, 0.92)
+        result = media.add_audio(video, speech, work / "with_audio.mp4", p.get("fit", "video"))
 
-    # 5) Filigran (zorunlu)
     stage("filigran ekleniyor", 0.92, 1.0)
-    out = config.OUTPUT_DIR / f"{job_id}.mp4"
-    media.watermark(synced, out, job_id)
-    return out
+    return _finish(job_id, result)
 
 
 def worker_loop():

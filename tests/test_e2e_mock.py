@@ -105,3 +105,61 @@ def test_token_and_mobile_audio(monkeypatch):
             assert j["status"] == "done", j
             assert c.get(f"/api/jobs/{jid}/result").status_code == 401
             assert c.get(f"/api/jobs/{jid}/result?token=gizli").status_code == 200
+
+
+def test_prompt_generation_chain():
+    """Tarifle üretim + zincirleme: metinden görsel -> düzenle -> canlandır -> yüz değiştir -> ses ekle."""
+    v, img, a = _fixtures()
+    with TestClient(app) as c:
+        def run(data, files=None):
+            r = c.post("/api/jobs", data={"consent": "true", **data}, files=files or {})
+            assert r.status_code == 200, r.text
+            j = _wait(c, r.json()["id"])
+            assert j["status"] == "done", j
+            return j
+
+        t2i = run({"mode": "t2i", "prompt": "sahilde gün batımı", "aspect": "9:16", "seed": "7"})
+        assert t2i["output_kind"] == "image"
+        assert c.get(f"/api/jobs/{t2i['id']}/result").headers["content-type"] == "image/png"
+
+        edit = run({"mode": "edit", "prompt": "gece yap", "target_job": t2i["id"]})
+        assert edit["output_kind"] == "image"
+
+        i2v = run({"mode": "i2v", "prompt": "kamera yavaşça yaklaşır", "seconds": "10", "target_job": edit["id"]})
+        assert i2v["output_kind"] == "video"
+        out = tmp / "i2v.mp4"; out.write_bytes(c.get(f"/api/jobs/{i2v['id']}/result").content)
+        assert 9 < media.duration(out) <= 10.5
+
+        t2v = run({"mode": "t2v", "prompt": "uzayda dans eden robot", "seconds": "20"})
+        out = tmp / "t2v.mp4"; out.write_bytes(c.get(f"/api/jobs/{t2v['id']}/result").content)
+        assert 19 < media.duration(out) <= 20.5
+
+        run({"mode": "v2v", "prompt": "çizgi film stili"}, {"target": ("t.mp4", v.read_bytes())})
+
+        # Fotoğrafta yüz değiştirme (ses yok) -> görsel kalır
+        fs_img = run({"mode": "faceswap", "target_job": t2i["id"]}, {"reference": ("f.png", img.read_bytes())})
+        assert fs_img["output_kind"] == "image"
+        # Videoda yüz değiştirme, referans önceki çıktıdan
+        fs = run({"mode": "faceswap", "target_job": i2v["id"], "reference_job": t2i["id"]})
+        assert fs["output_kind"] == "video"
+
+        # Son adım: ses ekle, senkronizasyonsuz, ses süresi esas
+        added = run({"mode": "audio", "target_job": fs["id"], "sync": "false", "fit": "audio"},
+                    {"audio": ("s.wav", a.read_bytes())})
+        out = tmp / "added.mp4"; out.write_bytes(c.get(f"/api/jobs/{added['id']}/result").content)
+        assert media.has_audio(out)
+        # Son adım: dudak senkronizasyonlu, metinden ses (İspanyolca)
+        synced = run({"mode": "audio", "target_job": fs["id"], "text": "Hola a todos", "language": "es"})
+        out = tmp / "synced.mp4"; out.write_bytes(c.get(f"/api/jobs/{synced['id']}/result").content)
+        assert media.has_audio(out)
+
+        # Doğrulamalar
+        bad = [
+            ({"mode": "t2i", "prompt": ""}, {}),
+            ({"mode": "i2v", "prompt": "x", "target_job": t2v["id"]}, {}),       # görsel değil video
+            ({"mode": "character", "target_job": t2i["id"], "reference_job": t2i["id"]}, {}),  # sürücü video olmalı
+            ({"mode": "t2i", "prompt": "naked child"}, {}),
+            ({"mode": "edit", "prompt": "x", "target_job": "yok"}, {}),
+        ]
+        for data, files in bad:
+            assert c.post("/api/jobs", data={"consent": "true", **data}, files=files).status_code == 400, data
