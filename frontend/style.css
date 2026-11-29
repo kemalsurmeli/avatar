@@ -72,3 +72,12 @@ input[type=number] { width:100%; font-size:16px; background:#0f1115; color:var(-
 .tile .badge { position:absolute; top:6px; left:6px; background:#000a; color:#fff; font-size:.7em; padding:2px 6px; border-radius:6px; }
 #mine.picking .tile { outline:2px solid var(--acc); }
 @media (hover: hover) { .slot .cam { display:none; } }
+
+/* --- Süre seçici --- */
+#durBox { margin-top:12px; border-top:1px solid var(--line); padding-top:12px; }
+.durHead { display:flex; justify-content:space-between; align-items:baseline; }
+.durHead b { font-size:1.4rem; color:var(--acc); }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 4px; }
+.chips button { flex:1 1 56px; min-height:44px; padding:8px; background:transparent; color:var(--fg); border:1px solid var(--line); }
+.chips button.on { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+#durBox input[type=range] { height:44px; }

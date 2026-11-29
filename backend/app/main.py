@@ -65,6 +65,7 @@ async def _save(upload: UploadFile | None, allowed: set[str]) -> Path | None:
 def info():
     return {
         "max_seconds": config.MAX_SECONDS,
+        "v2v_max_seconds": 5.0,
         "languages": tts.LANGUAGES,
         "lipsync_engines": list(lipsync.ENGINES),
         "default_lipsync_engine": config.LIPSYNC_ENGINE,
@@ -97,7 +98,7 @@ async def create_job(
     voice_ref: UploadFile | None = File(None),
     prompt: str = Form(""),
     aspect: str = Form("16:9"),
-    seconds: float = Form(5.0),
+    seconds: float = Form(0.0),  # 0 = otomatik (kaynak/ses süresi)
     seed: str = Form(""),
     text: str = Form(""),
     language: str = Form("tr"),
@@ -151,7 +152,7 @@ async def create_job(
         raise HTTPException(400, "Ses dosyası, kayıt ya da metin gerekli.")
 
     params = {k: str(v) for k, v in files.items() if v}
-    params.update(prompt=prompt.strip(), aspect=aspect, seconds=min(max(seconds, 1.0), config.MAX_SECONDS),
+    params.update(prompt=prompt.strip(), aspect=aspect, seconds=0.0 if seconds <= 0 else min(max(seconds, 1.0), config.MAX_SECONDS),
                   seed=seed, text=text.strip(), language=language, sync=sync, fit=fit,
                   lipsync_engine=lipsync_engine, all_faces=all_faces, target_job=target_job)
     job_id = jobs.create(mode, params)

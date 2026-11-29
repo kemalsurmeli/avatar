@@ -1,5 +1,5 @@
 // Uygulama kabuğunu önbelleğe alır (ana ekrandan hızlı açılış). API çağrıları ve videolar önbelleğe alınmaz.
-const CACHE = "avs-shell-v2";
+const CACHE = "avs-shell-v3";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {

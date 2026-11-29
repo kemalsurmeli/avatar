@@ -47,10 +47,12 @@ def has_audio(path: Path) -> bool:
     return any(s.get("codec_type") == "audio" for s in probe(path).get("streams", []))
 
 
-def normalize_video(src: Path, dst: Path, max_seconds: float = config.MAX_SECONDS) -> Path:
-    """Videoyu en fazla `max_seconds` saniyeye kırpar, sabit fps ve çift boyuta getirir."""
+def normalize_video(src: Path, dst: Path, max_seconds: float = config.MAX_SECONDS, loop: bool = False) -> Path:
+    """Videoyu `max_seconds` saniyeye kırpar (loop=True ise kısa videoyu bu süreye kadar tekrarlar),
+    sabit fps ve çift boyuta getirir."""
+    max_seconds = min(max_seconds, config.MAX_SECONDS)
     run([
-        "ffmpeg", "-y", "-i", str(src), "-t", str(max_seconds),
+        "ffmpeg", "-y", *(["-stream_loop", "-1"] if loop else []), "-i", str(src), "-t", f"{max_seconds:.2f}",
         "-vf", f"fps={config.OUTPUT_FPS},scale='min(1280,iw)':-2",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
         "-c:a", "aac", "-ar", "44100", str(dst),
@@ -95,14 +97,15 @@ def _drawtext_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
 
 
-def watermark(src: Path, dst: Path, job_id: str) -> Path:
+def watermark(src: Path, dst: Path, job_id: str, max_seconds: float | None = None) -> Path:
     """Görünür filigran + dosya metadata'sına 'AI üretimi' etiketi ekler. Kapatılamaz."""
     text = _drawtext_escape(config.WATERMARK_TEXT)
     vf = (
         f"drawtext=text='{text}':fontcolor=white@0.75:fontsize=h/24:"
         f"box=1:boxcolor=black@0.35:boxborderw=8:x=w-tw-20:y=h-th-20"
     )
-    args = ["ffmpeg", "-y", "-i", str(src), "-vf", vf,
+    limit = min(max_seconds or config.MAX_SECONDS, config.MAX_SECONDS)
+    args = ["ffmpeg", "-y", "-i", str(src), "-t", f"{limit:.2f}", "-vf", vf,
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast"]
     args += ["-c:a", "aac"] if has_audio(src) else ["-an"]
     args += [
@@ -135,4 +138,10 @@ def add_audio(video: Path, audio: Path, dst: Path, fit: str = "video") -> Path:
     else:
         run(["ffmpeg", "-y", "-i", str(video), "-i", str(audio), "-filter_complex", "[1:a]apad[a]",
              "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-shortest", str(dst)])
+    return dst
+
+
+def pad_audio(src: Path, dst: Path, seconds: float) -> Path:
+    """Sesi sonuna sessizlik ekleyerek tam `seconds` saniyeye getirir (uzunsa kırpar)."""
+    run(["ffmpeg", "-y", "-i", str(src), "-af", "apad", "-t", f"{seconds:.2f}", "-ac", "1", "-ar", "16000", str(dst)])
     return dst

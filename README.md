@@ -26,6 +26,8 @@ bağımsız, her dilde çalışır). İstemezseniz ses sadece eklenir; süre far
 Örnek akış: *metinden görsel → "arka planı gece yap" → "kameraya dönüp gülümsüyor" ile 10 sn video →
 kendi yüzünüzü koyun → Türkçe ses kaydınızı ekleyip dudakları senkronize edin.*
 
+**Çıktı süresi** her video adımında 1–20 sn arasında seçilebilir (hazır seçenekler: 5/10/15/20 sn). Yüz/karakter ve ses adımlarında "Otomatik" kaynak video ya da ses kadar sürer; seçilen süre kaynaktan uzunsa video döngüyle uzatılır, ses kısa kalırsa sonuna sessizlik eklenir. Videoyu tarifle değiştirme en fazla 5 sn işler. Üst sınır `AVS_MAX_SECONDS` ile değiştirilebilir.
+
 Wan tek seferde ~5 sn üretir; 10–20 sn videolar her parçanın son karesinden devam edilerek birleştirilir.
 Uzadıkça sahne tutarlılığı azalabilir.
 

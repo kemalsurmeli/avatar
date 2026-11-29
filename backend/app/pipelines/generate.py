@@ -9,6 +9,7 @@
 Wan tek seferde ~5 sn üretir. Daha uzun videolar (en fazla 20 sn), her parçanın son karesinden
 bir sonrakini başlatarak zincirlenir. Uzadıkça tutarlılık azalabilir.
 """
+import math
 import subprocess
 from pathlib import Path
 
@@ -21,6 +22,7 @@ WAN_DIR = config.MODELS_DIR / "Wan2.2-TI2V-5B-Diffusers"
 
 WAN_FPS = 24
 WAN_SEGMENT_FRAMES = 121  # 4k+1, ~5 sn
+V2V_MAX_SECONDS = 5.0     # video-to-video tek parça işler
 NEGATIVE = ("blurry, low quality, distorted face, extra fingers, deformed, watermark, text, "
             "static, overexposed, jpeg artifacts")
 
@@ -98,7 +100,8 @@ def _wan(kind: str):
 
 def _segments(seconds: float) -> int:
     seconds = min(max(seconds, 2.0), config.MAX_SECONDS)
-    return max(1, round(seconds / (WAN_SEGMENT_FRAMES / WAN_FPS)))
+    # Yukarı yuvarlanır; fazlası son adımda istenen süreye kırpılır
+    return max(1, math.ceil(seconds / (WAN_SEGMENT_FRAMES / WAN_FPS) - 0.05))
 
 
 def _concat(parts: list[Path], dst: Path) -> Path:

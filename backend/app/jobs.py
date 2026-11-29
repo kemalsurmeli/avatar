@@ -57,32 +57,34 @@ def _update(job_id: str, **kw):
         con.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*kw.values(), job_id))
 
 
-def _speech(p: dict, work: Path, stage) -> Path | None:
+def _speech(p: dict, work: Path, stage, limit: float) -> Path | None:
     """Yüklenen ses dosyası, mikrofon kaydı ya da yerel TTS."""
     if p.get("audio"):
         stage("ses hazırlanıyor", 0.0, 0.05)
-        return media.normalize_audio(Path(p["audio"]), work / "speech.wav")
+        return media.normalize_audio(Path(p["audio"]), work / "speech.wav", limit)
     if p.get("text"):
         stage("metin seslendiriliyor (TTS)", 0.0, 0.15)
         raw = tts.synthesize(p["text"], p.get("language", "tr"), work / "tts.wav",
                              Path(p["voice_ref"]) if p.get("voice_ref") else None)
-        return media.normalize_audio(raw, work / "speech.wav")
+        return media.normalize_audio(raw, work / "speech.wav", limit)
     return None
 
 
-def _to_video(target: Path, work: Path, seconds: float) -> Path:
+def _to_video(target: Path, work: Path, seconds: float, wanted: float) -> Path:
+    """wanted > 0: kullanıcının seçtiği süre. Kaynak video daha kısaysa bu süreye kadar tekrarlanır."""
     if media.kind_of(target) == "image":
         return media.image_to_video(target, work / "base.mp4", seconds)
-    return media.normalize_video(target, work / "base.mp4")
+    loop = wanted > 0 and media.duration(target) + 0.1 < wanted
+    return media.normalize_video(target, work / "base.mp4", wanted or config.MAX_SECONDS, loop=loop)
 
 
-def _finish(job_id: str, result: Path) -> Path:
+def _finish(job_id: str, result: Path, seconds: float | None = None) -> Path:
     """Zorunlu filigran + çıktı klasörüne taşıma."""
     if media.kind_of(result) == "image":
         out = config.OUTPUT_DIR / f"{job_id}.png"
         return media.watermark_image(result, out)
     out = config.OUTPUT_DIR / f"{job_id}.mp4"
-    return media.watermark(result, out, job_id)
+    return media.watermark(result, out, job_id, seconds)
 
 
 def process(job_id: str) -> Path:
@@ -92,7 +94,8 @@ def process(job_id: str) -> Path:
     work = config.WORK_DIR / job_id
     work.mkdir(exist_ok=True)
     seed = int(p["seed"]) if str(p.get("seed", "")).lstrip("-").isdigit() else None
-    seconds = float(p.get("seconds") or 5)
+    wanted = min(float(p.get("seconds") or 0), config.MAX_SECONDS)  # 0 = otomatik
+    seconds = wanted or 5.0
 
     def stage(name: str, lo: float, hi: float):
         _update(job_id, stage=name, progress=lo)
@@ -108,19 +111,19 @@ def process(job_id: str) -> Path:
     if mode == "i2v":
         out = generate.image_to_video(Path(p["target"]), p["prompt"], work / "i2v.mp4", seconds, seed,
                                       stage("görsel canlandırılıyor", 0.05, 0.92))
-        return _finish(job_id, out)
+        return _finish(job_id, out, seconds)
     if mode == "t2v":
         out = generate.text_to_video(p["prompt"], work / "t2v.mp4", seconds, p.get("aspect", "16:9"), seed,
                                      stage("video üretiliyor", 0.05, 0.92))
-        return _finish(job_id, out)
+        return _finish(job_id, out, seconds)
     if mode == "v2v":
         stage("video tarife göre değiştiriliyor", 0.05, 0.92)
-        base = media.normalize_video(Path(p["target"]), work / "base.mp4")
+        base = media.normalize_video(Path(p["target"]), work / "base.mp4", min(seconds, generate.V2V_MAX_SECONDS))
         out = generate.video_to_video(base, p["prompt"], work / "v2v.mp4", seed=seed)
         return _finish(job_id, media.mux(out, media.extract_audio(base, work / "orig.wav"), work / "v2v_a.mp4"))
 
     # ---- Yüz / karakter değiştirme ve ses
-    speech = _speech(p, work, stage)
+    speech = _speech(p, work, stage, wanted or config.MAX_SECONDS)
     target = Path(p["target"])
     if mode == "audio" and speech is None:
         raise ValueError("Ses dosyası, kayıt ya da metin gerekli.")
@@ -132,7 +135,8 @@ def process(job_id: str) -> Path:
                                                   all_faces=bool(p.get("all_faces"))))
 
     stage("video hazırlanıyor", 0.15, 0.2)
-    base = _to_video(target, work, media.duration(speech) if speech else 5.0)
+    img_secs = wanted or (media.duration(speech) if speech else 5.0)
+    base = _to_video(target, work, img_secs, wanted)
     original_audio = media.extract_audio(base, work / "orig.wav")
 
     video = base
@@ -143,6 +147,9 @@ def process(job_id: str) -> Path:
         video = character.run(base, Path(p["reference"]), work / "character.mp4",
                               stage("karakter canlandırılıyor", 0.2, 0.65))
 
+    if speech is not None and wanted:
+        # Kullanıcı süre seçtiyse esas o: ses kısa kalırsa sonuna sessizlik eklenir
+        speech = media.pad_audio(speech, work / "speech_fit.wav", wanted)
     if speech is None:
         result = media.mux(video, original_audio, work / "muxed.mp4")
     elif p.get("sync", True):
@@ -150,10 +157,10 @@ def process(job_id: str) -> Path:
                              engine=p.get("lipsync_engine") or None)
     else:
         stage("ses ekleniyor", 0.65, 0.92)
-        result = media.add_audio(video, speech, work / "with_audio.mp4", p.get("fit", "video"))
+        result = media.add_audio(video, speech, work / "with_audio.mp4", "video" if wanted else p.get("fit", "video"))
 
     stage("filigran ekleniyor", 0.92, 1.0)
-    return _finish(job_id, result)
+    return _finish(job_id, result, wanted or None)
 
 
 def worker_loop():

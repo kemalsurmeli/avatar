@@ -163,3 +163,32 @@ def test_prompt_generation_chain():
         ]
         for data, files in bad:
             assert c.post("/api/jobs", data={"consent": "true", **data}, files=files).status_code == 400, data
+
+
+def test_output_duration():
+    """Kullanıcının seçtiği çıktı süresi her video adımında uygulanır."""
+    v, img, a = _fixtures()  # v: 25 sn, a: 4 sn
+    short = tmp / "short.mp4"
+    subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25", "-t", "4",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(short)], check=True, capture_output=True)
+    with TestClient(app) as c:
+        def dur(data, files=None):
+            r = c.post("/api/jobs", data={"consent": "true", **data}, files=files or {})
+            assert r.status_code == 200, r.text
+            j = _wait(c, r.json()["id"])
+            assert j["status"] == "done", j
+            out = tmp / f"d_{j['id']}.mp4"
+            out.write_bytes(c.get(f"/api/jobs/{j['id']}/result").content)
+            return media.duration(out)
+
+        ref = {"reference": ("f.png", img.read_bytes())}
+        assert abs(dur({"mode": "faceswap", "seconds": "12"}, {"target": ("t.mp4", v.read_bytes()), **ref}) - 12) < 0.3
+        assert abs(dur({"mode": "faceswap"}, {"target": ("t.mp4", v.read_bytes()), **ref}) - 20) < 0.3   # otomatik: 20 sn sınırı
+        assert abs(dur({"mode": "character", "seconds": "15"}, {"target": ("s.mp4", short.read_bytes()), **ref}) - 15) < 0.3  # döngüyle uzatma
+        assert abs(dur({"mode": "audio", "seconds": "8", "sync": "false", "fit": "audio"},
+                       {"target": ("f.png", img.read_bytes()), "audio": ("a.wav", a.read_bytes())}) - 8) < 0.3
+        assert abs(dur({"mode": "audio"}, {"target": ("f.png", img.read_bytes()), "audio": ("a.wav", a.read_bytes())}) - 4) < 0.3
+        assert abs(dur({"mode": "t2v", "prompt": "deniz", "seconds": "7"}) - 7) < 0.3
+        assert abs(dur({"mode": "i2v", "prompt": "yaklaş", "seconds": "13"}, {"target": ("f.png", img.read_bytes())}) - 13) < 0.3
+        assert dur({"mode": "v2v", "prompt": "stil", "seconds": "15"}, {"target": ("t.mp4", v.read_bytes())}) <= 5.3
+        assert abs(dur({"mode": "t2v", "prompt": "deniz", "seconds": "60"}) - 20) < 0.3   # üst sınır

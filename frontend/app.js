@@ -10,12 +10,12 @@ let picking = null;             // "Çıktılarımdan" seçimi bekleyen slot
 const MODES = {
   t2i:  { prompt: "Görseli tarif edin (ör. 'gün batımında sahilde yürüyen kırmızı montlu kadın, sinematik')", aspect: true },
   edit: { target: ["image", "Düzenlenecek görsel"], prompt: "Ne değişsin? (ör. 'arka planı gece İstanbul yap', 'anime stiline çevir')" },
-  i2v:  { target: ["image", "Canlandırılacak görsel"], prompt: "Hareketi tarif edin (ör. 'kameraya dönüp gülümsüyor, saçları rüzgârda')", seconds: true },
-  t2v:  { prompt: "Videoyu tarif edin (sahne, hareket, kamera)", aspect: true, seconds: true },
-  v2v:  { target: ["video", "Değiştirilecek video"], prompt: "Görünüm nasıl değişsin? (ör. 'çizgi film stili', 'karlı bir ormanda')" },
-  faceswap:  { target: ["any", "Yüzü değişecek video veya fotoğraf"], reference: "Yeni yüz (fotoğraf)", speech: true },
-  character: { target: ["video", "Hareketi verecek video (sürücü)"], reference: "Karakter / avatar görseli", speech: true },
-  audio:     { target: ["any", "Ses eklenecek video veya fotoğraf"], speech: "required" },
+  i2v:  { target: ["image", "Canlandırılacak görsel"], prompt: "Hareketi tarif edin (ör. 'kameraya dönüp gülümsüyor, saçları rüzgârda')", dur: "gen" },
+  t2v:  { prompt: "Videoyu tarif edin (sahne, hareket, kamera)", aspect: true, dur: "gen" },
+  v2v:  { target: ["video", "Değiştirilecek video"], prompt: "Görünüm nasıl değişsin? (ör. 'çizgi film stili', 'karlı bir ormanda')", dur: "gen", durMax: 5 },
+  faceswap:  { target: ["any", "Yüzü değişecek video veya fotoğraf"], reference: "Yeni yüz (fotoğraf)", speech: true, dur: "auto" },
+  character: { target: ["video", "Hareketi verecek video (sürücü)"], reference: "Karakter / avatar görseli", speech: true, dur: "auto" },
+  audio:     { target: ["any", "Ses eklenecek video veya fotoğraf"], speech: "required", dur: "auto" },
 };
 const LABEL = { t2i: "Görsel", edit: "Düzenleme", i2v: "Video", t2v: "Video", v2v: "Video", faceswap: "Yüz", character: "Karakter", audio: "Ses" };
 
@@ -46,6 +46,7 @@ $("#login").addEventListener("submit", async (e) => {
 function loadInfo(info) {
   form.hidden = false;
   $("#maxSec").textContent = info.max_seconds;
+  MAX_SEC = info.max_seconds;
   $("#consentText").textContent = info.consent_text;
   $("#mockBanner").hidden = info.mock_mode === "0";
   for (const [code, name] of Object.entries(info.languages)) $("#language").append(new Option(`${name} (${code})`, code));
@@ -171,8 +172,8 @@ function refresh() {
   $("#inputs").hidden = !m.target && !m.prompt;
   $("#promptBox").hidden = !m.prompt;
   if (m.prompt) form.prompt.placeholder = m.prompt;
-  $("#aspectRow").hidden = !m.aspect; $("#secondsRow").hidden = !m.seconds;
-  $("#secVal").textContent = form.seconds.value;
+  $("#aspectRow").hidden = !m.aspect;
+  setupDuration(m, mode);
 
   $("#speechBox").hidden = !m.speech;
   const required = m.speech === "required";
@@ -183,12 +184,47 @@ function refresh() {
   const s = form.speech.value;
   $("#speechFile").hidden = s !== "file"; $("#speechRecord").hidden = s !== "record"; $("#speechTts").hidden = s !== "tts";
   $("#syncBox").hidden = s === "none" || !m.speech;
-  $("#fitRow").hidden = form.sync.checked;
+  $("#fitRow").hidden = form.sync.checked || +form.seconds.value > 0;
   $("#submit").textContent = { t2i: "Görsel oluştur", edit: "Görseli düzenle", i2v: "Video oluştur", t2v: "Video oluştur",
     v2v: "Videoyu değiştir", faceswap: "Yüzü değiştir", character: "Karakteri değiştir", audio: "Sesi ekle" }[mode];
 }
 form.addEventListener("change", refresh);
-form.seconds.addEventListener("input", () => ($("#secVal").textContent = form.seconds.value));
+/* ---------- Süre seçici ---------- */
+let MAX_SEC = 20, durMode = null;
+const DUR_HINT = {
+  gen: "Uzun videolar 5 sn'lik parçaların birleştirilmesiyle üretilir ve daha uzun sürer.",
+  v2v: "Videoyu tarifle değiştirme şimdilik en fazla 5 sn işler.",
+  auto: "Otomatik: kaynak video ya da eklenen ses kadar. Süre seçerseniz kısa video tekrarlanarak uzatılır, uzun olan kırpılır.",
+};
+function setupDuration(m, mode) {
+  $("#durBox").hidden = !m.dur;
+  if (!m.dur) return;
+  const max = Math.min(m.durMax || MAX_SEC, MAX_SEC);
+  const allowAuto = m.dur === "auto";
+  const range = form.seconds;
+  range.min = allowAuto ? 0 : 1;
+  range.max = max;
+  if (durMode !== mode) {           // mod değişince mantıklı varsayılan
+    range.value = allowAuto ? 0 : Math.min(5, max);
+    durMode = mode;
+  }
+  if (+range.value > max) range.value = max;
+  const chips = [...(allowAuto ? [0] : []), ...[5, 10, 15, 20].filter((v) => v <= max)];
+  $("#durChips").replaceChildren(...chips.map((v) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: v ? `${v} sn` : "Otomatik" });
+    b.dataset.v = v;
+    b.onclick = () => { range.value = v; showDur(); };
+    return b;
+  }));
+  $("#durHint").textContent = mode === "v2v" ? DUR_HINT.v2v : DUR_HINT[m.dur];
+  showDur();
+}
+function showDur() {
+  const v = +form.seconds.value;
+  $("#secVal").textContent = v ? `${v} sn` : "Otomatik";
+  $$("#durChips button").forEach((b) => b.classList.toggle("on", +b.dataset.v === v));
+}
+form.seconds.addEventListener("input", showDur);
 
 /* ---------- Gönder ---------- */
 form.addEventListener("submit", (ev) => {
@@ -208,7 +244,7 @@ form.addEventListener("submit", (ev) => {
   fd.set("consent", "true");
   if (m.prompt) { fd.set("prompt", form.prompt.value.trim()); fd.set("seed", form.seed.value); }
   if (m.aspect) fd.set("aspect", form.aspect.value);
-  if (m.seconds) fd.set("seconds", form.seconds.value);
+  if (m.dur) fd.set("seconds", form.seconds.value);
   for (const name of ["target", "reference"]) {
     if (!m[name]) continue;
     if (chosen[name]) fd.set(`${name}_job`, chosen[name]); else fd.set(name, form[name].files[0]);
