@@ -46,7 +46,8 @@ ENV = {
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04", add_python="3.11")
-    .apt_install("ffmpeg", "git", "curl", "unzip", "build-essential", "libgl1", "libglib2.0-0",
+    # clang: Modal'ın Python'u clang ile derlenmiş; insightface gibi C++ uzantıları clang++ ile derlenir
+    .apt_install("ffmpeg", "git", "curl", "unzip", "build-essential", "clang", "libgl1", "libglib2.0-0",
                  "fonts-dejavu-core")
     .pip_install("uv")
     .run_commands("uv pip install --system --compile-bytecode "
