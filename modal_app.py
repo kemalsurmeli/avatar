@@ -46,7 +46,8 @@ ENV = {
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04", add_python="3.11")
-    .apt_install("ffmpeg", "git", "curl", "unzip", "build-essential", "libgl1", "libglib2.0-0",
+    # clang: Modal'ın Python'u clang ile derlenmiş; insightface gibi C++ uzantıları clang++ ile derlenir
+    .apt_install("ffmpeg", "git", "curl", "unzip", "build-essential", "clang", "libgl1", "libglib2.0-0",
                  "fonts-dejavu-core")
     .pip_install("uv")
     .run_commands("uv pip install --system --compile-bytecode "
@@ -54,13 +55,14 @@ image = (
                   "'opencv-python-headless>=4.9' 'insightface==0.7.3' 'onnxruntime-gpu>=1.19' "
                   "'torch>=2.4' 'torchaudio>=2.4' 'coqui-tts>=0.24' 'diffusers>=0.35' 'transformers>=4.51' "
                   "'accelerate>=1.0' sentencepiece protobuf ftfy 'imageio[ffmpeg]' huggingface_hub modal")
-    # LivePortrait ve LatentSync kendi sürüm gereksinimleriyle ayrı ortamlarda (Python 3.10)
+    # LivePortrait ve LatentSync kendi sürüm gereksinimleriyle ayrı ortamlarda (Python 3.10).
+    # uv'nin kendi Python'u kullanılır: sistemdeki 3.10'da derleme için gereken Python.h yok.
     .run_commands(
         "git clone -q --depth 1 https://github.com/KwaiVGI/LivePortrait /opt/src/LivePortrait",
         "git clone -q --depth 1 https://github.com/bytedance/LatentSync /opt/src/LatentSync",
-        "uv venv -q --python 3.10 /venvs/liveportrait && "
+        "UV_PYTHON_PREFERENCE=only-managed uv venv -q --python 3.10 /venvs/liveportrait && "
         "VIRTUAL_ENV=/venvs/liveportrait uv pip install -q -r /opt/src/LivePortrait/requirements.txt",
-        "uv venv -q --python 3.10 /venvs/latentsync && "
+        "UV_PYTHON_PREFERENCE=only-managed uv venv -q --python 3.10 /venvs/latentsync && "
         "VIRTUAL_ENV=/venvs/latentsync uv pip install -q -r /opt/src/LatentSync/requirements.txt",
     )
     .env(ENV)
