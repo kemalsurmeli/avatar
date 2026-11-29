@@ -35,10 +35,15 @@ need() {
     echo "!! '$2' için ~$1 GB gerekiyor, boş yer ${f} GB. ATLANIYOR."
     SKIPPED+=("$2"); return 1
   fi
-  echo "== $2 (~$1 GB, boş: ${f} GB)"
+  echo "== $2 (~$1 GB, boş: ${f} GB) | $(python3 scripts/memtools.py status)"
 }
-# try <ad> <komut...> : hata olursa kurulumu durdurmadan bildirir
-try() { local n=$1; shift; "$@" || { echo "!! '$n' indirilemedi (yukarıdaki hataya bakın)."; SKIPPED+=("$n"); }; }
+# try <ad> <komut...> : hata olursa kurulumu durdurmadan bildirir; sonra yazılan dosyaların
+# sayfa önbelleğini bırakır (düşük RAM'li konteynerlerde birikip OOM'a yol açmasın)
+try() {
+  local n=$1; shift
+  "$@" || { echo "!! '$n' indirilemedi (yukarıdaki hataya bakın)."; SKIPPED+=("$n"); }
+  python3 scripts/memtools.py drop "$M"; python3 scripts/memtools.py drop "$T"
+}
 
 if [ $SWAP = 1 ] && need 1 "Yüz değiştirme (InsightFace + inswapper + GFPGAN)"; then
   if [ ! -f "$M/insightface/models/buffalo_l/det_10g.onnx" ]; then
@@ -97,7 +102,7 @@ if [ $MUSETALK = 1 ]; then
   [ -d "$T/MuseTalk" ] || git clone -q --depth 1 https://github.com/TMElyralab/MuseTalk "$T/MuseTalk"
   (cd "$T/MuseTalk" && bash download_weights.sh)
 fi
-echo "Bitti. Boş disk: $(free_gb) GB"
+echo "Bitti. Boş disk: $(free_gb) GB | $(python3 scripts/memtools.py status)"
 if [ ${#SKIPPED[@]} -gt 0 ]; then
   echo "!! Kurulamayanlar (bu özellikler MOCK modunda çalışır): ${SKIPPED[*]}"
 fi

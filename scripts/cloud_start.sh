@@ -18,7 +18,7 @@ export HF_HUB_DISABLE_PROGRESS_BARS=1 TQDM_DISABLE=1 PIP_PROGRESS_BAR=off PIP_NO
 say() { echo; echo "=================== $* ==================="; }
 status() {
   echo "-- disk: $(df -h --output=avail,size "$DIR" | tail -1 | awk '{print $1" boş / "$2}')" \
-       " | RAM: $(free -g | awk '/Mem:/{print $7" GB boş / "$2" GB"}')"
+       " | $(python3 scripts/memtools.py status)"
 }
 
 # --- Klasör seçimi: RAM diskine yazmak RAM'i doldurup oturumu sessizce öldürür
@@ -28,6 +28,10 @@ pick_dir() {
     [ -d "$d" ] && [ -w "$d" ] || continue
     t=$(df --output=fstype "$d" | tail -1 | tr -d ' ')
     [ "$t" = "tmpfs" ] && { echo "   $d: RAM diski, kullanılmıyor" >&2; continue; }
+    # Diskte görünüp RAM'den yiyen klasörleri ölçerek ele (yazılan veri belleği artırıyor mu?)
+    if python3 scripts/memtools.py ram-backed "$d" >/dev/null 2>&1; then
+      echo "   $d: yazılan veri RAM'i dolduruyor, kullanılmıyor" >&2; continue
+    fi
     f=$(df -BG --output=avail "$d" | tail -1 | tr -dc 0-9)
     # Kaggle /kaggle/working çıktı alanıdır ve ~20 GB ile sınırlıdır
     [ "$d" = "/kaggle/working" ] && [ "$f" -gt 19 ] && f=19
@@ -51,6 +55,13 @@ for d in models third_party; do
   fi
 done
 echo "$DIR" > "$ROOT/.cloud_dir"
+# Tüm önbellekler de seçilen diske (ev klasörü RAM'de olabilir)
+export HF_HOME="$DIR/.hf" XDG_CACHE_HOME="$DIR/.cache" PIP_NO_CACHE_DIR=1 HF_HUB_DISABLE_XET=1 \
+       UV_CACHE_DIR="$DIR/.venvs/.uv-cache" TMPDIR="$DIR/.tmp"
+mkdir -p "$HF_HOME" "$XDG_CACHE_HOME" "$TMPDIR"
+# Bellek günlüğü (OOM olursa son satırlar sebebi gösterir)
+pkill -f "memtools.py watch" 2>/dev/null || true
+nohup python3 scripts/memtools.py watch "$DIR/data/memory.log" 5 >/dev/null 2>&1 &
 echo "Modeller ve veriler: $DIR"; status
 
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || { echo "!! GPU bulunamadı. GPU'lu çalışma zamanı seçin."; exit 1; }
