@@ -7,6 +7,11 @@ name: Modal'a yayınla
 on:
   workflow_dispatch:
     inputs:
+      islem:
+        description: "Ne yapılsın?"
+        type: choice
+        options: [yayinla, gunluk]
+        default: yayinla
       modelleri_indir:
         description: "Modelleri indir (ilk seferde gerekli; sonra sadece eksikler iner)"
         type: boolean
@@ -33,22 +38,32 @@ jobs:
           python-version: "3.11"
       - name: Modal kur
         run: pip install -q modal
+      - name: Günlük ve iş durumu (yalnızca okur)
+        if: ${{ inputs.islem == 'gunluk' }}
+        run: |
+          echo "### Uygulamalar"; modal app list || true
+          echo "### Çalışan konteynerler"; modal container list || true
+          echo "### Son işler"; python scripts/modal_status.py || true
+          echo "### Son günlükler (90 sn)"; timeout 90 modal app logs avatar-ses --timestamps || true
       - name: Sırları kontrol et
+        if: ${{ inputs.islem != 'gunluk' }}
         env:
           AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
         run: |
           [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] || { echo "::error::MODAL_TOKEN_ID / MODAL_TOKEN_SECRET sırları eksik"; exit 1; }
           [ -n "$AVS_ACCESS_TOKEN" ] || { echo "::error::AVS_ACCESS_TOKEN (site şifresi) sırrı eksik"; exit 1; }
       - name: Site şifresini Modal'a kaydet
+        if: ${{ inputs.islem != 'gunluk' }}
         env:
           AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
         run: modal secret create --force avatar-ses "AVS_ACCESS_TOKEN=$AVS_ACCESS_TOKEN" > /dev/null
       - name: Modelleri indir (ilk seferde 30-60 dk)
-        if: ${{ inputs.modelleri_indir }}
+        if: ${{ inputs.islem != 'gunluk' && inputs.modelleri_indir }}
         env:
           FEATURES: ${{ inputs.ozellikler }}
         run: modal run modal_app.py::download --features "$FEATURES"
       - name: Yayınla
+        if: ${{ inputs.islem != 'gunluk' }}
         run: |
           modal deploy modal_app.py | tee deploy.log
           URL=$(grep -oE "https://[a-zA-Z0-9.-]+--avatar-ses-web[a-zA-Z0-9.-]*\.modal\.run" deploy.log | head -1)
