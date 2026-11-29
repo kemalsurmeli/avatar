@@ -44,7 +44,11 @@ jobs:
           echo "### Uygulamalar"; modal app list || true
           echo "### Çalışan konteynerler"; modal container list || true
           echo "### Son işler"; python scripts/modal_status.py || true
-          echo "### Son günlükler (90 sn)"; timeout 90 modal app logs avatar-ses --timestamps || true
+          echo "### Son 2 saatin günlükleri (durum sorguları hariç)"
+          modal app logs avatar-ses --since 2h --tail 3000 --timestamps --show-container-id 2>&1 \
+            | grep -vE "GET /api/jobs/|GET / |GET /(app|style|sw)\." | tail -300 || true
+          echo "### Sistem olayları"
+          modal app logs avatar-ses --since 2h --source system --timestamps --show-container-id 2>&1 | tail -60 || true
       - name: GPU açılış testi
         if: ${{ inputs.islem == 'gputest' }}
         run: timeout 600 modal run scripts/modal_gpu_test.py
