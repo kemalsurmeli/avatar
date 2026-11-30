@@ -50,6 +50,8 @@ QUEUE = os.getenv("AVS_QUEUE", "local")
 
 # Hat seçimleri
 LIPSYNC_ENGINE = os.getenv("AVS_LIPSYNC_ENGINE", "latentsync")  # latentsync | wav2lip | musetalk
+LATENTSYNC_STEPS = os.getenv("AVS_LATENTSYNC_STEPS", "25")
+LATENTSYNC_GUIDANCE = os.getenv("AVS_LATENTSYNC_GUIDANCE", "2.0")
 TTS_ENGINE = os.getenv("AVS_TTS_ENGINE", "xtts")  # xtts
 
 # Harici depolar farklı torch sürümleri isteyebilir; her birine ayrı venv python'u verilebilir.
