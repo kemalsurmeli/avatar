@@ -43,8 +43,20 @@ elif prompt.startswith("dudak:"):
     print("yüz görseli:", face, f["status"], f.get("error") or "", flush=True)
     if f["status"] != "done":
         sys.exit(1)
-    job = call("/api/jobs", {"mode": "lipsync", "consent": "true", "target_job": face,
-                             "text": prompt[6:].strip(), "language": "tr", "sync": "true"})["id"]
+    # Sitedeki akışın aynısı: ses dosyası yüklenir (espeak-ng ile Türkçe konuşma üretilir)
+    import subprocess
+    import uuid
+    subprocess.run(["espeak-ng", "-v", "tr", "-s", "150", "-w", "konusma.wav", prompt[6:].strip()], check=True)
+    fields = {"mode": "lipsync", "consent": "true", "target_job": face, "sync": "true"}
+    b = uuid.uuid4().hex
+    body = b"".join(f"--{b}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+                    for k, v in fields.items())
+    body += (f"--{b}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"konusma.wav\"\r\n"
+             "Content-Type: audio/wav\r\n\r\n").encode() + open("konusma.wav", "rb").read() + f"\r\n--{b}--\r\n".encode()
+    req = urllib.request.Request(base + "/api/jobs", data=body,
+                                 headers={**H, "Content-Type": f"multipart/form-data; boundary={b}"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        job = json.loads(r.read())["id"]
 else:
     job = call("/api/jobs", {"mode": "t2v", "consent": "true", "prompt": prompt, "seconds": seconds})["id"]
 print("iş:", job, flush=True)

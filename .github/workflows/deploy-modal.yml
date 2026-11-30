@@ -63,7 +63,9 @@ jobs:
           AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
           PROMPT: ${{ inputs.tarif }}
           SITE: https://${{ github.repository_owner }}--avatar-ses-web.us-east.modal.run
-        run: timeout 3500 python scripts/smoke_job.py "$SITE" "$PROMPT"
+        run: |
+          if [[ "$PROMPT" == dudak:* ]]; then sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq espeak-ng > /dev/null; fi
+          timeout 3500 python scripts/smoke_job.py "$SITE" "$PROMPT"
       - name: Deneme videosundan kareler (günlüğe base64)
         if: ${{ inputs.islem == 'deneme' }}
         run: |
