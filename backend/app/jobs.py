@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import config, media, safety
-from .pipelines import character, faceswap, generate, lipsync, tts
+from .pipelines import character, cloud, faceswap, generate, lipsync, translate, tts
 
 _q: "queue.Queue[str]" = queue.Queue()
 _lock = threading.Lock()
@@ -26,6 +26,8 @@ def init_db():
         con.execute("""CREATE TABLE IF NOT EXISTS jobs(
             id TEXT PRIMARY KEY, created REAL, mode TEXT, params TEXT, status TEXT,
             progress REAL, stage TEXT, error TEXT, output TEXT)""")
+        if "prompt_en" not in {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}:
+            con.execute("ALTER TABLE jobs ADD COLUMN prompt_en TEXT")
         # yeniden başlatmada yarım kalan işleri kuyruğa geri al
         for row in con.execute("SELECT id FROM jobs WHERE status IN ('queued','running')"):
             _q.put(row["id"])
@@ -39,17 +41,31 @@ def create(mode: str, params: dict) -> str:
     job_id = uuid.uuid4().hex[:12]
     if _remote():
         from . import remote_queue
+        kind = worker_kind(mode, params)
         remote_queue.put({"id": job_id, "created": time.time(), "mode": mode, "params": params,
-                          "status": "queued", "progress": 0.0, "stage": "GPU bekleniyor (ilk açılış 1-3 dk)",
+                          "status": "queued", "progress": 0.0,
+                          "stage": "başlatılıyor" if kind == "cpu" else "GPU bekleniyor (ilk açılış 1-3 dk)",
                           "error": None, "output": None})
-        remote_queue.commit()  # yüklenen dosyalar GPU konteynerine görünsün
-        remote_queue.spawn(job_id)
+        remote_queue.commit()  # yüklenen dosyalar iş konteynerine görünsün
+        remote_queue.spawn(job_id, kind)
         return job_id
     with _lock, _db() as con:
-        con.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",
+        con.execute("INSERT INTO jobs(id, created, mode, params, status, progress, stage, error, output) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
                     (job_id, time.time(), mode, json.dumps(params), "queued", 0.0, "sırada", None, None))
     _q.put(job_id)
     return job_id
+
+
+def worker_kind(mode: str, params: dict) -> str:
+    """Modal'da işin gideceği konteyner: cpu (bulut API), big (Wan 14B, 80 GB GPU) ya da gpu (24 GB)."""
+    if mode in ("i2v", "t2v"):
+        engine = params.get("video_engine")
+        if engine == "kling":
+            return "cpu"
+        if engine == "wan14":
+            return "big"
+    return "gpu"
 
 
 def get(job_id: str) -> dict | None:
@@ -122,13 +138,35 @@ def process(job_id: str) -> Path:
         _update(job_id, stage=name, progress=lo)
         return lambda x: _update(job_id, progress=lo + (hi - lo) * x)
 
-    # ---- Tarifle üretim
+    # ---- Tarifle üretim (Türkçe tarif İngilizceye çevrilir; modeller İngilizceyi çok daha iyi anlar)
+    if mode in ("t2i", "edit", "i2v", "t2v", "v2v") and p.get("prompt"):
+        stage("tarif çevriliyor", 0.01, 0.03)
+        en = translate.to_english(p["prompt"])
+        if en != p["prompt"]:
+            _update(job_id, prompt_en=en)
+        p = dict(p, prompt=en)
+    engine = p.get("video_engine") or "wan"
+    if engine == "wan14" and not generate.wan14_ready() and config.MOCK_MODE != "1":
+        engine = "wan"  # büyük model indirilmemişse hafif modele düş
+    if mode == "i2v" and engine == "wan14":
+        out = generate.image_to_video_hq(Path(p["target"]), p["prompt"], work / "i2v.mp4", seconds, seed,
+                                         stage("Wan 14B: model yükleniyor, görsel canlandırılıyor", 0.05, 0.92))
+        return _finish(job_id, out, seconds)
+    if mode == "t2v" and engine == "wan14":
+        out = generate.text_to_video_hq(p["prompt"], work / "t2v.mp4", seconds, p.get("aspect", "16:9"), seed,
+                                        stage("ilk kare çiziliyor, sonra Wan 14B ile canlandırılıyor", 0.05, 0.92))
+        return _finish(job_id, out, seconds)
     if mode == "t2i":
         stage("görsel üretiliyor", 0.05, 0.9)
         return _finish(job_id, generate.text_to_image(p["prompt"], work / "t2i.png", p.get("aspect", "1:1"), seed))
     if mode == "edit":
         stage("görsel düzenleniyor", 0.05, 0.9)
         return _finish(job_id, generate.edit_image(Path(p["target"]), p["prompt"], work / "edit.png", seed))
+    if mode in ("i2v", "t2v") and engine == "kling":
+        image = Path(p["target"]) if mode == "i2v" else None
+        out = cloud.video(p["prompt"], work / f"{mode}.mp4", seconds, p.get("aspect", "16:9"), image,
+                          stage("Kling ile video üretiliyor (genelde 1-3 dk)", 0.05, 0.92))
+        return _finish(job_id, out, seconds)
     if mode == "i2v":
         out = generate.image_to_video(Path(p["target"]), p["prompt"], work / "i2v.mp4", seconds, seed,
                                       stage("model yükleniyor, görsel canlandırılıyor", 0.05, 0.92))

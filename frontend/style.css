@@ -81,3 +81,4 @@ input[type=number] { width:100%; font-size:16px; background:#0f1115; color:var(-
 .chips button { flex:1 1 56px; min-height:44px; padding:8px; background:transparent; color:var(--fg); border:1px solid var(--line); }
 .chips button.on { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
 #durBox input[type=range] { height:44px; }
+#stage { white-space: pre-line; }

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, jobs, media, safety
-from .pipelines import lipsync, tts
+from .pipelines import cloud, generate, lipsync, tts
 
 FRONTEND = config.ROOT / "frontend"
 MODES = {"t2i", "edit", "i2v", "t2v", "v2v", "faceswap", "character", "audio"}
@@ -63,6 +63,19 @@ async def _save(upload: UploadFile | None, allowed: set[str]) -> Path | None:
     return dst
 
 
+def video_engines() -> list[str]:
+    """Kullanılabilir video motorları, en kaliteliden başlayarak."""
+    out = ["kling"] if cloud.available() else []
+    if generate.wan14_ready() or config.MOCK_MODE == "1":
+        out.append("wan14")
+    return out + ["wan"]
+
+
+def default_video_engine() -> str:
+    engines = video_engines()
+    return config.VIDEO_ENGINE if config.VIDEO_ENGINE in engines else engines[0]
+
+
 @app.get("/api/info")
 def info():
     return {
@@ -71,6 +84,8 @@ def info():
         "languages": tts.LANGUAGES,
         "lipsync_engines": list(lipsync.ENGINES),
         "default_lipsync_engine": config.LIPSYNC_ENGINE,
+        "video_engines": video_engines(),
+        "default_video_engine": default_video_engine(),
         "consent_text": safety.CONSENT_TEXT,
         "mock_mode": config.MOCK_MODE,
         "auth_required": bool(config.ACCESS_TOKEN),
@@ -111,6 +126,7 @@ async def create_job(
     fit: str = Form("video"),
     lipsync_engine: str = Form(""),
     all_faces: bool = Form(False),
+    video_engine: str = Form(""),
 ):
     mode = "audio" if mode == "lipsync" else mode
     if mode not in MODES:
@@ -123,6 +139,8 @@ async def create_job(
         raise HTTPException(400, "Desteklenmeyen dil.")
     if len(text) > 400 or len(prompt) > 1000:
         raise HTTPException(400, "Metin çok uzun.")
+    if video_engine and video_engine not in video_engines():
+        raise HTTPException(400, "Bu video modeli kullanılamıyor.")
     if aspect not in ASPECTS:
         raise HTTPException(400, "Geçersiz en-boy oranı.")
     if fit not in ("video", "audio"):
@@ -159,7 +177,8 @@ async def create_job(
     params = {k: str(v) for k, v in files.items() if v}
     params.update(prompt=prompt.strip(), aspect=aspect, seconds=0.0 if seconds <= 0 else min(max(seconds, 1.0), config.MAX_SECONDS),
                   seed=seed, text=text.strip(), language=language, sync=sync, fit=fit,
-                  lipsync_engine=lipsync_engine, all_faces=all_faces, target_job=target_job)
+                  lipsync_engine=lipsync_engine, all_faces=all_faces,
+                  video_engine=video_engine or default_video_engine(), target_job=target_job)
     job_id = jobs.create(mode, params)
     safety.audit("job_created", job_id, request.client.host if request.client else None,
                  {k: v for k, v in files.items() if v}, mode=mode, consent=True, prompt=prompt[:300])
@@ -174,6 +193,7 @@ def job_status(job_id: str):
     d = {k: job[k] for k in ("id", "mode", "status", "progress", "stage", "error", "queue_position")}
     d["output_kind"] = media.kind_of(Path(job["output"])) if job["output"] else None
     d["prompt"] = job["params"].get("prompt", "")
+    d["prompt_en"] = job.get("prompt_en")
     d["waited"] = round(time.time() - job.get("created", time.time())) if job.get("created") else None
     return d
 

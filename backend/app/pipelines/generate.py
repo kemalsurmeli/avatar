@@ -21,6 +21,13 @@ QWEN_EDIT_DIR = config.MODELS_DIR / "Qwen-Image-Edit"
 SDXL_DIR = config.MODELS_DIR / "sdxl-base-1.0"           # hafif: ~7 GB, T4'te çalışır
 PIX2PIX_DIR = config.MODELS_DIR / "instruct-pix2pix"     # hafif düzenleme: ~3 GB
 WAN_DIR = config.MODELS_DIR / "Wan2.2-TI2V-5B-Diffusers"
+WAN14_DIR = config.MODELS_DIR / "Wan2.2-I2V-A14B-Diffusers"  # kaliteli: 2x14B uzman, 16 fps, 81 kare = ~5 sn
+WAN14_FPS = 16
+WAN14_FRAMES = 81
+# Wan'ın eğitimde kullandığı resmi olumsuz tarif (Çince); İngilizce karşılığından daha etkili
+WAN_NEGATIVE_ZH = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，"
+                   "JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，"
+                   "形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走")
 
 WAN_FPS = 24
 WAN_SEGMENT_FRAMES = 121  # 4k+1, ~5 sn
@@ -128,6 +135,77 @@ def _wan(kind: str):
         cls = {"t2v": WanPipeline, "i2v": WanImageToVideoPipeline, "v2v": WanVideoToVideoPipeline}[kind]
         _cache[key] = _place(cls.from_pretrained(WAN_DIR, vae=vae, torch_dtype=_dtype()))
     return _cache[key]
+
+
+def wan14_ready() -> bool:
+    return (WAN14_DIR / "model_index.json").exists()
+
+
+def _wan14():
+    if "wan14" not in _cache:
+        import torch
+        from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
+        vae = AutoencoderKLWan.from_pretrained(WAN14_DIR, subfolder="vae", torch_dtype=torch.float32)
+        # Yüksek ve düşük gürültü uzmanları sırayla kullanılır; offload ile aynı anda biri GPU'da durur
+        _cache["wan14"] = _place(WanImageToVideoPipeline.from_pretrained(WAN14_DIR, vae=vae, torch_dtype=_dtype()))
+    return _cache["wan14"]
+
+
+def _area_size(width: int, height: int, area: int) -> tuple[int, int]:
+    """Görselin oranını koruyarak ~area piksellik, 16'nın katı boyut."""
+    ratio = height / width
+    h = round(math.sqrt(area * ratio)) // 16 * 16
+    w = round(math.sqrt(area / ratio)) // 16 * 16
+    return max(w, 16), max(h, 16)
+
+
+def image_to_video_hq(image: Path, prompt: str, dst: Path, seconds: float = 5, seed: int | None = None,
+                      progress=lambda p: None) -> Path:
+    """Wan2.2-I2V-A14B ile görseli canlandırır (yüz, hareket ve tarife uyum 5B'den çok daha iyi)."""
+    if use_mock([WAN14_DIR / "model_index.json"]):
+        return _mock_video(image, dst, seconds)
+    from diffusers.utils import export_to_video
+    from PIL import Image
+    progress(0.01)  # model yükleniyor (ilk açılışta 1-3 dk)
+    pipe = _wan14()
+    seg = WAN14_FRAMES / WAN14_FPS
+    n = max(1, math.ceil(min(max(seconds, 2.0), config.MAX_SECONDS) / seg - 0.05))
+    steps = config.VIDEO14_STEPS
+    parts, start = [], Image.open(image).convert("RGB")
+    w, h = _area_size(start.width, start.height, config.VIDEO14_AREA)
+    for i in range(n):
+        frames = pipe(image=start.resize((w, h), Image.LANCZOS), prompt=prompt, negative_prompt=WAN_NEGATIVE_ZH,
+                      width=w, height=h, num_frames=WAN14_FRAMES, guidance_scale=3.5, num_inference_steps=steps,
+                      generator=_seed(None if seed is None else seed + i),
+                      callback_on_step_end=_step_cb(progress, 0.02 + 0.97 * i / n, 0.02 + 0.97 * (i + 1) / n,
+                                                    steps)).frames[0]
+        part = dst.parent / f"hq{i}.mp4"
+        export_to_video(frames, str(part), fps=WAN14_FPS)
+        parts.append(part)
+        if i + 1 < n:
+            start = Image.open(_last_frame(part, dst.parent / f"hq{i}.png")).convert("RGB")
+        progress((i + 1) / n)
+    return _concat(parts, dst) if n > 1 else parts[0].rename(dst)
+
+
+def text_to_video_hq(prompt: str, dst: Path, seconds: float = 5, aspect: str = "16:9", seed: int | None = None,
+                     progress=lambda p: None) -> Path:
+    """Önce tarife sadık, kaliteli bir ilk kare (FLUX/SDXL), sonra Wan 14B ile canlandırma."""
+    key = dst.parent / "t2v_key.png"
+    progress(0.01)
+    text_to_image(prompt, key, aspect, seed)
+    # Görsel modelini bellekten çıkar: Wan 14B için RAM gerekli
+    for k in ("flux", "sdxl"):
+        _cache.pop(k, None)
+    import gc
+    gc.collect()
+    try:
+        import torch
+        torch.cuda.empty_cache()
+    except Exception:  # noqa: BLE001  (MOCK)
+        pass
+    progress(0.08)
+    return image_to_video_hq(key, prompt, dst, seconds, seed, lambda x: progress(0.08 + 0.92 * x))
 
 
 def _step_cb(progress, lo: float, hi: float, steps: int):

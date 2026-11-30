@@ -2,6 +2,7 @@
 # Gerekli repo sırları (Settings → Secrets and variables → Actions):
 #   MODAL_TOKEN_ID, MODAL_TOKEN_SECRET  (modal.com → Settings → API Tokens → New Token)
 #   AVS_ACCESS_TOKEN                    (siteye giriş şifreniz)
+#   FAL_KEY                             (isteğe bağlı: fal.ai anahtarı, Kling ile kaliteli video)
 name: Modal'a yayınla
 
 on:
@@ -19,7 +20,7 @@ on:
       ozellikler:
         description: "İndirilecek özellikler"
         type: string
-        default: "swap,character,lipsync,tts,image,edit,video"
+        default: "swap,character,lipsync,tts,image,edit,video,flux,wan14"
 
 permissions:
   contents: read
@@ -63,7 +64,10 @@ jobs:
         if: ${{ inputs.islem == 'yayinla' }}
         env:
           AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
-        run: modal secret create --force avatar-ses "AVS_ACCESS_TOKEN=$AVS_ACCESS_TOKEN" > /dev/null
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          modal secret create --force avatar-ses "AVS_ACCESS_TOKEN=$AVS_ACCESS_TOKEN" "FAL_KEY=$FAL_KEY" > /dev/null
+          [ -n "$FAL_KEY" ] && echo "Kling (fal.ai) etkin." || echo "FAL_KEY yok: video yerel Wan modeliyle üretilir."
       - name: Modelleri indir (ilk seferde 30-60 dk)
         if: ${{ inputs.islem == 'yayinla' && inputs.modelleri_indir }}
         env:
