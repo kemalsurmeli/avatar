@@ -80,7 +80,7 @@ def text_to_image(prompt: str, dst: Path, aspect: str = "1:1", seed: int | None 
             from diffusers import StableDiffusionXLPipeline
             _cache["sdxl"] = _place(StableDiffusionXLPipeline.from_pretrained(
                 SDXL_DIR, torch_dtype=_dtype(), use_safetensors=True,
-                variant="fp16" if config.DTYPE == "float16" else None))
+                variant="fp16" if any((SDXL_DIR / "unet").glob("*.fp16.safetensors")) else None))
         img = _cache["sdxl"](prompt, negative_prompt=NEGATIVE, width=w, height=h, num_inference_steps=28,
                              guidance_scale=6.0, generator=_seed(seed)).images[0]
         img.save(dst)
