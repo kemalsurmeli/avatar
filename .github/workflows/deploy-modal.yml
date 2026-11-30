@@ -11,12 +11,16 @@ on:
       islem:
         description: "Ne yapılsın?"
         type: choice
-        options: [yayinla, gunluk, gputest]
+        options: [yayinla, gunluk, gputest, deneme]
         default: yayinla
       modelleri_indir:
         description: "Modelleri indir (ilk seferde gerekli; sonra sadece eksikler iner)"
         type: boolean
         default: true
+      tarif:
+        description: "deneme için tarif"
+        type: string
+        default: "gün batımında sahilde yavaşça yürüyen kırmızı elbiseli genç bir kadın, kamera yandan takip ediyor, sinematik"
       ozellikler:
         description: "İndirilecek özellikler"
         type: string
@@ -53,6 +57,13 @@ jobs:
       - name: GPU açılış testi
         if: ${{ inputs.islem == 'gputest' }}
         run: timeout 600 modal run scripts/modal_gpu_test.py
+      - name: Deneme videosu (sitede gerçek bir iş açar, kredi harcar)
+        if: ${{ inputs.islem == 'deneme' }}
+        env:
+          AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
+          PROMPT: ${{ inputs.tarif }}
+          SITE: https://${{ github.repository_owner }}--avatar-ses-web.us-east.modal.run
+        run: timeout 3500 python scripts/smoke_job.py "$SITE" "$PROMPT"
       - name: Sırları kontrol et
         if: ${{ inputs.islem == 'yayinla' }}
         env:
