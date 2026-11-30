@@ -20,7 +20,10 @@ def call(path, data=None):
 
 
 print("site:", base, "| motorlar:", call("/api/info").get("video_engines"))
-job = call("/api/jobs", {"mode": "t2v", "consent": "true", "prompt": prompt, "seconds": seconds})["id"]
+if prompt.startswith("is:"):  # var olan işin çıktısını indir: "is:<id>"
+    job = prompt[3:]
+else:
+    job = call("/api/jobs", {"mode": "t2v", "consent": "true", "prompt": prompt, "seconds": seconds})["id"]
 print("iş:", job, flush=True)
 last, t0 = None, time.time()
 while time.time() - t0 < 3600:
@@ -31,6 +34,10 @@ while time.time() - t0 < 3600:
         last = line
     if j["status"] in ("done", "error"):
         print("hata:" if j["status"] == "error" else "bitti:", j.get("error") or j.get("output_kind"))
+        if j["status"] == "done":
+            req = urllib.request.Request(f"{base}/api/jobs/{job}/result", headers=H)
+            with urllib.request.urlopen(req, timeout=300) as r, open("deneme.mp4", "wb") as f:
+                f.write(r.read())
         sys.exit(1 if j["status"] == "error" else 0)
     time.sleep(10)
 sys.exit("zaman aşımı")
