@@ -70,7 +70,10 @@ def _seed(seed: int | None):
 
 def text_to_image(prompt: str, dst: Path, aspect: str = "1:1", seed: int | None = None) -> Path:
     w, h = _size(aspect, 1024)
-    if config.T2I_MODEL == "sdxl":
+    model = config.T2I_MODEL
+    if model == "flux" and not (FLUX_DIR / "model_index.json").exists() and (SDXL_DIR / "model_index.json").exists():
+        model = "sdxl"  # FLUX indirilemediyse (HF erişim onayı gerekir) SDXL'e düş, MOCK'a değil
+    if model == "sdxl":
         if use_mock([SDXL_DIR / "model_index.json"]):
             return _mock_image(prompt, dst, w, h)
         if "sdxl" not in _cache:
