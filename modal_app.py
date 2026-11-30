@@ -82,7 +82,8 @@ image = (
         "VIRTUAL_ENV=/venvs/wav2lip uv pip install -q --index-strategy unsafe-best-match "
         "--extra-index-url https://download.pytorch.org/whl/cu121 "
         "'torch==2.4.1' 'numpy==1.23.5' 'librosa==0.9.2' 'numba==0.58.1' 'scipy<1.12' "
-        "'opencv-python-headless==4.8.1.78' tqdm",
+        "'opencv-python-headless==4.8.1.78' tqdm 'setuptools<70'",  # librosa 0.9 pkg_resources ister
+        "/venvs/wav2lip/bin/python -c 'import librosa, cv2, torch, scipy, numba, tqdm'",
     )
     .env(ENV)
     .add_local_dir("backend", "/app/backend", ignore=["**/__pycache__"])
