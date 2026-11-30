@@ -26,7 +26,8 @@ def _cmd(engine: str, repo: Path, video: Path, audio: Path, out: Path) -> list[s
         return [py, "-m", "scripts.inference",
                 "--unet_config_path", "configs/unet/stage2.yaml",
                 "--inference_ckpt_path", "checkpoints/latentsync_unet.pt",
-                "--inference_steps", "20", "--guidance_scale", "1.5",
+                # Daha yüksek guidance dudakları sese daha sıkı bağlar (1.5 → 2.0); adım sayısı netliği artırır
+                "--inference_steps", config.LATENTSYNC_STEPS, "--guidance_scale", config.LATENTSYNC_GUIDANCE,
                 "--video_path", str(video), "--audio_path", str(audio), "--video_out_path", str(out)]
     if engine == "wav2lip":
         # Wav2Lip ara dosyalarını çalışma klasöründeki temp/ altına yazar: iş klasöründe çalıştırılır
