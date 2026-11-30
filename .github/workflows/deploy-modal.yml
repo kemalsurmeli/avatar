@@ -67,7 +67,7 @@ jobs:
       - name: Deneme videosundan kareler (günlüğe base64)
         if: ${{ inputs.islem == 'deneme' }}
         run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
+          sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq ffmpeg > /dev/null
           ffprobe -v error -show_entries format=duration:stream=width,height,r_frame_rate -of csv=p=0 deneme.mp4
           ffmpeg -v error -y -i deneme.mp4 -vf "fps=1,scale=400:-2,tile=6x1" -frames:v 1 -q:v 4 kareler.jpg
           echo "KARELER_BASLA"; base64 -w0 kareler.jpg; echo; echo "KARELER_BITTI"
