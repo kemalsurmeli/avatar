@@ -58,7 +58,7 @@ function loadInfo(info) {
     const r = form.querySelector("input[name=speech][value=record]");
     r.disabled = true; r.parentElement.title = "Mikrofon kaydı için siteyi HTTPS ile açın";
   }
-  refresh(); renderMine();
+  refresh(); renderMine(); syncMine();
   const last = localStorage.getItem("avs_last_job");
   if (last) { showStatus(); poll(last); }
 }
@@ -73,12 +73,32 @@ function tile(item) {
   const url = withToken(`/api/jobs/${item.id}/result`);
   const media = item.kind === "image" ? Object.assign(document.createElement("img"), { src: url, alt: "", loading: "lazy" })
     : Object.assign(document.createElement("video"), { src: url + "#t=0.5", muted: true, playsInline: true, preload: "metadata" });
-  media.onerror = () => { saveHistory(hist().filter((h) => h.id !== item.id)); b.remove(); }; // süresi dolmuş
+  // Yükleme hatası her zaman "süresi doldu" demek değil (dosya sunucuda yeni yazılıyor olabilir):
+  // önce sunucuya sor, iş yoksa listeden çıkar, varsa birkaç kez yeniden dene.
+  let tries = 0;
+  media.onerror = async () => {
+    const r = await api(`/api/jobs/${item.id}`).catch(() => null);
+    if (r && r.status === 404) { saveHistory(hist().filter((h) => h.id !== item.id)); b.remove(); return; }
+    if (++tries <= 4) setTimeout(() => { media.src = `${url}${url.includes("?") ? "&" : "?"}r=${tries}${item.kind === "image" ? "" : "#t=0.5"}`; }, 3000 * tries);
+  };
   b.append(media,
     Object.assign(document.createElement("span"), { className: "badge", textContent: `${item.kind === "image" ? "🖼️" : "🎬"} ${LABEL[item.mode] || ""}` }),
     Object.assign(document.createElement("div"), { className: "cap", textContent: item.prompt || item.id }));
   b.onclick = () => picking ? pickFromMine(item) : showResult(item);
   return b;
+}
+async function syncMine() {
+  // Sunucudaki son çıktıları yerel listeye ekle (telefon listesi silinse ya da başka cihazdan üretilse bile)
+  try {
+    const r = await api("/api/jobs");
+    if (!r.ok) return;
+    const server = await r.json();
+    const byId = Object.fromEntries(server.map((x) => [x.id, x]));
+    const local = hist().map((h) => ({ ...h, created: h.created || byId[h.id]?.created || 0 }));
+    const known = new Set(local.map((h) => h.id));
+    const merged = [...local, ...server.filter((x) => !known.has(x.id))].sort((a, b) => (b.created || 0) - (a.created || 0));
+    saveHistory(merged); renderMine();
+  } catch { /* çevrimdışı */ }
 }
 function renderMine() {
   const h = hist();
@@ -316,7 +336,7 @@ async function poll(id) {
   if (j.status === "error") { localStorage.removeItem("avs_last_job"); return fail(j.error); }
   if (j.status === "done") {
     localStorage.removeItem("avs_last_job");
-    const item = { id, kind: j.output_kind, mode: j.mode, prompt: j.prompt };
+    const item = { id, kind: j.output_kind, mode: j.mode, prompt: j.prompt, created: Date.now() / 1000 };
     saveHistory([item, ...hist().filter((h) => h.id !== id)]); renderMine();
     $("#submit").disabled = false;
     return showResult(item);
@@ -337,6 +357,8 @@ function showResult(item) {
   const url = withToken(`/api/jobs/${item.id}/result`);
   const el = item.kind === "image" ? Object.assign(document.createElement("img"), { src: url, alt: item.prompt || "" })
     : Object.assign(document.createElement("video"), { src: url, controls: true, playsInline: true });
+  let tries = 0;  // dosya sunucuda henüz görünmüyorsa birkaç kez yeniden dene
+  el.onerror = () => { if (++tries <= 5) setTimeout(() => { el.src = `${url}${url.includes("?") ? "&" : "?"}r=${tries}`; }, 2000 * tries); };
   $("#resultBox").replaceChildren(el);
   $("#download").href = url; $("#download").download = `avatar-ses-${item.id}.${item.kind === "image" ? "png" : "mp4"}`;
   $("#actions").hidden = false;

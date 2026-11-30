@@ -203,8 +203,16 @@ def test_modal_queue_mode(monkeypatch):
     monkeypatch.setattr(config, "QUEUE", "modal")
     monkeypatch.setattr(remote_queue, "put", lambda job: fake_store.__setitem__(job["id"], dict(job)))
     monkeypatch.setattr(remote_queue, "get", lambda jid: dict(fake_store[jid]) if jid in fake_store else None)
-    monkeypatch.setattr(remote_queue, "commit", lambda: None)
+    events = []
+    monkeypatch.setattr(remote_queue, "commit", lambda: events.append("commit"))
     monkeypatch.setattr(remote_queue, "reload", lambda: None)
+    monkeypatch.setattr(remote_queue, "store", lambda: fake_store)
+
+    def update(jid, **kw):
+        if kw.get("status") == "done":
+            events.append("done")
+        fake_store[jid].update(kw)
+    monkeypatch.setattr(remote_queue, "update", update)
 
     def spawn(jid, kind="gpu"):
         spawned.append(jid)
@@ -218,6 +226,10 @@ def test_modal_queue_mode(monkeypatch):
         j = _wait(c, r.json()["id"])
         assert j["status"] == "done", j
         assert spawned == [j["id"]]
+        # dosya önce kaydedilir (commit), sonra "bitti" denir: telefon bozuk video görmesin
+        assert events[-2:] == ["commit", "done"], events
+        listed = c.get("/api/jobs").json()
+        assert listed[0]["id"] == j["id"] and listed[0]["kind"] == "video"
         # zincirleme: önceki çıktıyı kullan
         r = c.post("/api/jobs", data={"consent": "true", "mode": "audio", "target_job": j["id"], "sync": "false"},
                    files={"audio": ("a.wav", a.read_bytes())})
