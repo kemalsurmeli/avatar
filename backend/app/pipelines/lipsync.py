@@ -29,7 +29,8 @@ def _cmd(engine: str, repo: Path, video: Path, audio: Path, out: Path) -> list[s
                 "--inference_steps", "20", "--guidance_scale", "1.5",
                 "--video_path", str(video), "--audio_path", str(audio), "--video_out_path", str(out)]
     if engine == "wav2lip":
-        return [py, "inference.py", "--checkpoint_path", "checkpoints/wav2lip_gan.pth",
+        # Wav2Lip ara dosyalarını çalışma klasöründeki temp/ altına yazar: iş klasöründe çalıştırılır
+        return [py, str(repo / "inference.py"), "--checkpoint_path", str(repo / "checkpoints" / "wav2lip_gan.pth"),
                 "--face", str(video), "--audio", str(audio), "--outfile", str(out)]
     if engine == "musetalk":
         cfg = out.parent / "musetalk.yaml"
@@ -45,9 +46,23 @@ def required_files(engine: str) -> list[Path]:
     repo = ENGINES[engine]
     return {
         "latentsync": [repo / "checkpoints" / "latentsync_unet.pt"],
-        "wav2lip": [repo / "checkpoints" / "wav2lip_gan.pth"],
+        "wav2lip": [repo / "checkpoints" / "wav2lip_gan.pth",
+                    repo / "face_detection" / "detection" / "sfd" / "s3fd.pth"],
         "musetalk": [repo / "models" / "musetalkV15" / "unet.pth"],
     }[engine]
+
+
+def _link_insightface(repo: Path):
+    """LatentSync yüz bulucusu checkpoints/auxiliary/models/buffalo_l ister; yüz değiştirmenin
+    zaten indirdiği buffalo_l modelleri bağlanır (yoksa insightface kendisi indirmeye çalışır)."""
+    dst = repo / "checkpoints" / "auxiliary" / "models" / "buffalo_l"
+    src = config.MODELS_DIR / "insightface" / "models" / "buffalo_l"
+    if not dst.exists() and (src / "det_10g.onnx").exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            dst.symlink_to(src, target_is_directory=True)
+        except OSError:
+            shutil.copytree(src, dst)
 
 
 def run(video: Path, audio: Path, dst: Path, progress=lambda p: None,
@@ -62,9 +77,20 @@ def run(video: Path, audio: Path, dst: Path, progress=lambda p: None,
 
     progress(0.1)
     out = dst.parent / f"lipsync_{engine}.mp4"
-    proc = subprocess.run(_cmd(engine, repo, video, audio, out), cwd=repo, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"{engine} hatası:\n" + proc.stderr[-2000:])
+    cwd = repo
+    if engine == "latentsync":
+        _link_insightface(repo)
+    if engine == "wav2lip":
+        cwd = dst.parent / "wav2lip_run"
+        (cwd / "temp").mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(_cmd(engine, repo, video, audio, out), cwd=cwd, capture_output=True, text=True)
+    if proc.returncode != 0 or not out.exists() and engine != "musetalk":
+        err = (proc.stderr or proc.stdout)[-2000:]
+        print(f"[lipsync/{engine}] çıkış={proc.returncode}\n--- stdout ---\n{proc.stdout[-4000:]}\n--- stderr ---\n{proc.stderr[-8000:]}",
+              flush=True)
+        if "Face not detected" in err:
+            raise RuntimeError("Videoda yüz bulunamadı. Yüzün net ve kameraya dönük olduğu bir video deneyin.")
+        raise RuntimeError(f"{engine} hatası:\n" + err)
     if engine == "musetalk":
         found = sorted((dst.parent / "musetalk_out").rglob("*.mp4"))
         if not found:
@@ -72,3 +98,11 @@ def run(video: Path, audio: Path, dst: Path, progress=lambda p: None,
         out = found[-1]
     shutil.move(out, dst)
     return dst
+
+
+def available() -> list[str]:
+    """Modelleri kurulu motorlar (varsayılan önce). Hiçbiri kurulu değilse (MOCK) hepsi."""
+    have = [e for e in ENGINES if all(f.exists() for f in required_files(e))]
+    if not have or config.MOCK_MODE == "1":
+        have = list(ENGINES)
+    return sorted(have, key=lambda e: e != config.LIPSYNC_ENGINE)

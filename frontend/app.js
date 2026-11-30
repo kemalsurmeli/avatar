@@ -15,9 +15,10 @@ const MODES = {
   v2v:  { target: ["video", "Değiştirilecek video"], prompt: "Görünüm nasıl değişsin? (ör. 'çizgi film stili', 'karlı bir ormanda')", dur: "gen", durMax: 5, aspect: "orig", res: true },
   faceswap:  { target: ["any", "Yüzü değişecek video veya fotoğraf"], reference: "Yeni yüz (fotoğraf)", speech: true, dur: "auto", aspect: "orig", res: true },
   character: { target: ["video", "Hareketi verecek video (sürücü)"], reference: "Karakter / avatar görseli", speech: true, dur: "auto", aspect: "orig", res: true },
-  audio:     { target: ["any", "Ses eklenecek video veya fotoğraf"], speech: "required", dur: "auto", aspect: "orig", res: true },
+  // Site yalnızca dudak senkronizasyonu yapar: video (ya da fotoğraf) + ses kaydı
+  audio:     { target: ["any", "Konuşturulacak video (yüz net görünsün; fotoğraf da olur)"], speech: "required", lipOnly: true },
 };
-const LABEL = { t2i: "Görsel", edit: "Düzenleme", i2v: "Video", t2v: "Video", v2v: "Video", faceswap: "Yüz", character: "Karakter", audio: "Ses" };
+const LABEL = { t2i: "Görsel", edit: "Düzenleme", i2v: "Video", t2v: "Video", v2v: "Video", faceswap: "Yüz", character: "Karakter", audio: "Dudak senk." };
 
 const currentMode = () => {
   const step = form.step.value;
@@ -53,7 +54,8 @@ function loadInfo(info) {
   const VNAMES = { kling: "Kling (bulut, ücretli)", wan14: "Wan 14B (kaliteli, önerilen)", wan: "Wan 5B (hızlı, düşük kalite)" };
   for (const e of info.video_engines || ["wan"])
     $("#videoEngine").append(new Option(VNAMES[e] || e, e, false, e === info.default_video_engine));
-  for (const e of info.lipsync_engines) $("#engine").append(new Option(e, e, false, e === info.default_lipsync_engine));
+  const LNAMES = { latentsync: "LatentSync 1.5 (en net, önerilen)", wav2lip: "Wav2Lip (hızlı, daha bulanık)", musetalk: "MuseTalk 1.5" };
+  for (const e of info.lipsync_engines) $("#engine").append(new Option(LNAMES[e] || e, e, false, e === info.default_lipsync_engine));
   if (!window.isSecureContext || !navigator.mediaDevices || !window.MediaRecorder) {
     const r = form.querySelector("input[name=speech][value=record]");
     r.disabled = true; r.parentElement.title = "Mikrofon kaydı için siteyi HTTPS ile açın";
@@ -215,9 +217,13 @@ function refresh() {
   const s = form.speech.value;
   $("#speechFile").hidden = s !== "file"; $("#speechRecord").hidden = s !== "record"; $("#speechTts").hidden = s !== "tts";
   $("#syncBox").hidden = s === "none" || !m.speech;
+  // Yalnızca dudak senkronizasyonu: senkron hep açık, motor seçimi görünür
+  if (m.lipOnly) form.sync.checked = true;
+  $("#syncCheck").hidden = !!m.lipOnly;
+  $("#engineBox").open = !!m.lipOnly;
   $("#fitRow").hidden = form.sync.checked || +form.seconds.value > 0;
   $("#submit").textContent = { t2i: "Görsel oluştur", edit: "Görseli düzenle", i2v: "Video oluştur", t2v: "Video oluştur",
-    v2v: "Videoyu değiştir", faceswap: "Yüzü değiştir", character: "Karakteri değiştir", audio: "Sesi ekle" }[mode];
+    v2v: "Videoyu değiştir", faceswap: "Yüzü değiştir", character: "Karakteri değiştir", audio: "Dudakları senkronize et" }[mode];
 }
 form.addEventListener("change", refresh);
 /* ---------- Süre seçici ---------- */
@@ -375,7 +381,7 @@ function showResult(item) {
     b.onclick = () => useAsInput(item, step, mode, slotName);
     return b;
   }));
-  $("#next").hidden = false;
+  $("#next").hidden = !!MODES[currentMode()].lipOnly;
   $("#status").scrollIntoView({ behavior: "smooth" });
 }
 function useAsInput(item, step, mode, slotName) {

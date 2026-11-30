@@ -18,13 +18,13 @@ on:
         type: boolean
         default: true
       tarif:
-        description: "deneme için tarif"
+        description: "deneme için tarif (dudak senkronizasyonu denemesi: dudak:<metin>)"
         type: string
         default: "gün batımında sahilde yavaşça yürüyen kırmızı elbiseli genç bir kadın, kamera yandan takip ediyor, sinematik"
       ozellikler:
         description: "İndirilecek özellikler"
         type: string
-        default: "swap,character,lipsync,tts,image,edit,video,flux,wan14"
+        default: "swap,character,lipsync,tts,image,edit,video,flux,wan14,wav2lip"
 
 permissions:
   contents: read
@@ -63,7 +63,9 @@ jobs:
           AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
           PROMPT: ${{ inputs.tarif }}
           SITE: https://${{ github.repository_owner }}--avatar-ses-web.us-east.modal.run
-        run: timeout 3500 python scripts/smoke_job.py "$SITE" "$PROMPT"
+        run: |
+          if [[ "$PROMPT" == dudak* ]]; then sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq espeak-ng > /dev/null; fi
+          timeout 3500 python scripts/smoke_job.py "$SITE" "$PROMPT"
       - name: Deneme videosundan kareler (günlüğe base64)
         if: ${{ inputs.islem == 'deneme' }}
         run: |

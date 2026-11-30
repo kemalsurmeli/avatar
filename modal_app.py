@@ -48,6 +48,8 @@ ENV = {
     "AVS_OUTPUT_TTL_HOURS": "48",
     "AVS_LIVEPORTRAIT_PYTHON": "/venvs/liveportrait/bin/python",
     "AVS_LATENTSYNC_PYTHON": "/venvs/latentsync/bin/python",
+    "AVS_WAV2LIP_PYTHON": "/venvs/wav2lip/bin/python",
+    "AVS_LIPSYNC_ENGINE": "latentsync",  # varsayılan: LatentSync 1.5 (en net); Wav2Lip arayüzden seçilebilir
     "COQUI_TOS_AGREED": "1",
     "HF_HUB_DISABLE_PROGRESS_BARS": "1",
     "HF_HOME": "/models/.hf",
@@ -73,6 +75,15 @@ image = (
         "VIRTUAL_ENV=/venvs/liveportrait uv pip install -q -r /opt/src/LivePortrait/requirements.txt",
         "UV_PYTHON_PREFERENCE=only-managed uv venv -q --python 3.10 /venvs/latentsync && "
         "VIRTUAL_ENV=/venvs/latentsync uv pip install -q -r /opt/src/LatentSync/requirements.txt",
+    )
+    .run_commands(
+        # Wav2Lip eski kütüphaneler ister: librosa 0.9 (konumsal mel argümanları), numpy < 1.24 (np.int)
+        "UV_PYTHON_PREFERENCE=only-managed uv venv -q --python 3.10 /venvs/wav2lip && "
+        "VIRTUAL_ENV=/venvs/wav2lip uv pip install -q --index-strategy unsafe-best-match "
+        "--extra-index-url https://download.pytorch.org/whl/cu121 "
+        "'torch==2.4.1' 'numpy==1.23.5' 'librosa==0.9.2' 'numba==0.58.1' 'scipy<1.12' "
+        "'opencv-python-headless==4.8.1.78' tqdm 'setuptools<70'",  # librosa 0.9 pkg_resources ister
+        "/venvs/wav2lip/bin/python -c 'import librosa, cv2, torch, scipy, numba, tqdm'",
     )
     .env(ENV)
     .add_local_dir("backend", "/app/backend", ignore=["**/__pycache__"])
@@ -128,13 +139,13 @@ def run_job_cpu(job_id: str):
 
 
 @app.function(image=image, volumes=VOLUMES, cpu=2.0, memory=4096, timeout=4 * 3600)
-def download(features: str = "swap,character,lipsync,tts,image,edit,video,flux,wan14"):
+def download(features: str = "swap,character,lipsync,tts,image,edit,video,flux,wan14,wav2lip"):
     """Modelleri kalıcı depoya indirir. Tekrar çalıştırılırsa yalnızca eksikleri indirir."""
     import subprocess
     want = set(features.split(","))
     args = ["--free"] + [f"--no-{f}" for f in
                          ("swap", "character", "lipsync", "tts", "image", "edit", "video") if f not in want]
-    args += [f"--with-{f}" for f in ("flux", "wan14") if f in want]
+    args += [f"--with-{f}" for f in ("flux", "wan14", "wav2lip") if f in want]
     subprocess.run(["bash", "/app/scripts/download_models.sh", *args], check=True, cwd="/app")
     models_vol.commit()
     print("Modeller hazır.")
