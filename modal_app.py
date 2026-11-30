@@ -2,6 +2,8 @@
 
   web       : arayüz + API, ucuz CPU konteyneri, kalıcı adres (https://<hesap>--avatar-ses-web.modal.run)
   run_job   : her iş için açılan GPU (L4 → A10 → L40S, 24 GB+) konteyneri; iş bitince kapanır (boşta ücret yok)
+  run_job_big: kaliteli video (Wan 14B) için H100 → A100-80GB → L40S
+  run_job_cpu: bulut API'leriyle yapılan işler (Kling), GPU açmaz
   download  : modelleri bir kez "avatar-ses-models" deposuna indirir
   purge     : 6 saatte bir süresi dolan dosyaları siler
 
@@ -19,6 +21,8 @@ APP_NAME = "avatar-ses"
 # Sırayla denenir: L4 boşta yoksa A10, o da yoksa L40S (hepsi 24 GB+). Tek bir GPU türü
 # beklemek işi dakikalarca "sırada" bırakabiliyordu.
 GPU = os.environ.get("AVS_MODAL_GPU", "L4,A10,L40S").split(",")
+# Wan 14B videosu için büyük GPU: H100 en hızlısı (klip başına en ucuz), yoksa A100-80GB, o da yoksa L40S
+BIG_GPU = os.environ.get("AVS_MODAL_BIG_GPU", "H100,A100-80GB,L40S").split(",")
 
 app = modal.App(APP_NAME)
 models_vol = modal.Volume.from_name("avatar-ses-models", create_if_missing=True)
@@ -34,10 +38,13 @@ ENV = {
     "AVS_WORK_DIR": "/tmp/avs-work",
     "AVS_MOCK": "auto",            # indirilmemiş model olursa o özellik MOCK çalışır
     "AVS_DTYPE": "bfloat16",       # L4/L40S/A100 destekler
-    "AVS_T2I_MODEL": "sdxl",       # ücretsiz kredide hızlı açılış için hafif modeller
+    "AVS_T2I_MODEL": "flux",       # tarife sadık görsel (ve metinden videonun ilk karesi)
     "AVS_EDIT_MODEL": "pix2pix",
     "AVS_VIDEO_LONG_SIDE": "832",  # ~480p; 1280 = 720p (daha yavaş, daha pahalı)
     "AVS_VIDEO_STEPS": "30",
+    "AVS_VIDEO_ENGINE": "wan14",   # kaliteli video: Wan2.2-I2V-A14B (run_job_big)
+    "AVS_VIDEO14_AREA": str(832 * 480),
+    "AVS_VIDEO14_STEPS": "40",
     "AVS_OUTPUT_TTL_HOURS": "48",
     "AVS_LIVEPORTRAIT_PYTHON": "/venvs/liveportrait/bin/python",
     "AVS_LATENTSYNC_PYTHON": "/venvs/latentsync/bin/python",
@@ -87,25 +94,47 @@ def web():
     return fastapi_app
 
 
-@app.function(image=image, volumes=VOLUMES, secrets=[secret], gpu=GPU, cpu=4.0, memory=32768,
-              timeout=2 * 3600, scaledown_window=60)
-def run_job(job_id: str):
+def _run(job_id: str, gpu: bool = True):
     import sys
+    import time
     sys.path.insert(0, "/app")
     from backend.app import jobs, remote_queue
-    remote_queue.update(job_id, stage="GPU açıldı, dosyalar hazırlanıyor", gpu_started=__import__("time").time())
+    if gpu:
+        remote_queue.update(job_id, stage="GPU açıldı, dosyalar hazırlanıyor", gpu_started=time.time())
     data_vol.reload()  # web konteynerinin kaydettiği girdileri gör
     jobs.run_one(job_id)
     data_vol.commit()  # çıktıyı web konteynerine görünür yap
 
 
+# memory: FLUX offload ile ~34 GB RAM ister
+@app.function(image=image, volumes=VOLUMES, secrets=[secret], gpu=GPU, cpu=4.0, memory=49152,
+              timeout=2 * 3600, scaledown_window=60)
+def run_job(job_id: str):
+    _run(job_id)
+
+
+# Wan 14B: iki 14B uzman + metin kodlayıcı ~70 GB; offload ile RAM'de bekler, sırayla GPU'ya geçer
+@app.function(image=image, volumes=VOLUMES, secrets=[secret], gpu=BIG_GPU, cpu=8.0, memory=98304,
+              timeout=3 * 3600, scaledown_window=60)
+def run_job_big(job_id: str):
+    _run(job_id)
+
+
+@app.function(image=image, volumes=VOLUMES, secrets=[secret], cpu=1.0, memory=2048,
+              timeout=3600, scaledown_window=60)
+def run_job_cpu(job_id: str):
+    """Bulut API'leriyle yapılan işler (ör. Kling videosu): GPU açmaz, beklemesi yok."""
+    _run(job_id, gpu=False)
+
+
 @app.function(image=image, volumes=VOLUMES, cpu=2.0, memory=4096, timeout=4 * 3600)
-def download(features: str = "swap,character,lipsync,tts,image,edit,video"):
+def download(features: str = "swap,character,lipsync,tts,image,edit,video,flux,wan14"):
     """Modelleri kalıcı depoya indirir. Tekrar çalıştırılırsa yalnızca eksikleri indirir."""
     import subprocess
     want = set(features.split(","))
     args = ["--free"] + [f"--no-{f}" for f in
                          ("swap", "character", "lipsync", "tts", "image", "edit", "video") if f not in want]
+    args += [f"--with-{f}" for f in ("flux", "wan14") if f in want]
     subprocess.run(["bash", "/app/scripts/download_models.sh", *args], check=True, cwd="/app")
     models_vol.commit()
     print("Modeller hazır.")

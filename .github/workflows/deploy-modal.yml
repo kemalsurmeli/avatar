@@ -2,6 +2,7 @@
 # Gerekli repo sırları (Settings → Secrets and variables → Actions):
 #   MODAL_TOKEN_ID, MODAL_TOKEN_SECRET  (modal.com → Settings → API Tokens → New Token)
 #   AVS_ACCESS_TOKEN                    (siteye giriş şifreniz)
+#   FAL_KEY                             (isteğe bağlı: fal.ai anahtarı, Kling ile kaliteli video)
 name: Modal'a yayınla
 
 on:
@@ -10,16 +11,20 @@ on:
       islem:
         description: "Ne yapılsın?"
         type: choice
-        options: [yayinla, gunluk, gputest]
+        options: [yayinla, gunluk, gputest, deneme]
         default: yayinla
       modelleri_indir:
         description: "Modelleri indir (ilk seferde gerekli; sonra sadece eksikler iner)"
         type: boolean
         default: true
+      tarif:
+        description: "deneme için tarif"
+        type: string
+        default: "gün batımında sahilde yavaşça yürüyen kırmızı elbiseli genç bir kadın, kamera yandan takip ediyor, sinematik"
       ozellikler:
         description: "İndirilecek özellikler"
         type: string
-        default: "swap,character,lipsync,tts,image,edit,video"
+        default: "swap,character,lipsync,tts,image,edit,video,flux,wan14"
 
 permissions:
   contents: read
@@ -44,10 +49,35 @@ jobs:
           echo "### Uygulamalar"; modal app list || true
           echo "### Çalışan konteynerler"; modal container list || true
           echo "### Son işler"; python scripts/modal_status.py || true
-          echo "### Son günlükler (90 sn)"; timeout 90 modal app logs avatar-ses --timestamps || true
+          echo "### Son 2 saatin günlükleri (durum sorguları hariç)"
+          modal app logs avatar-ses --since 2h --tail 3000 --timestamps --show-container-id 2>&1 \
+            | grep -vE "GET /api/jobs/|GET / |GET /(app|style|sw)\." | tail -300 || true
+          echo "### Sistem olayları"
+          modal app logs avatar-ses --since 2h --source system --timestamps --show-container-id 2>&1 | tail -60 || true
       - name: GPU açılış testi
         if: ${{ inputs.islem == 'gputest' }}
         run: timeout 600 modal run scripts/modal_gpu_test.py
+      - name: Deneme videosu (sitede gerçek bir iş açar, kredi harcar)
+        if: ${{ inputs.islem == 'deneme' }}
+        env:
+          AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
+          PROMPT: ${{ inputs.tarif }}
+          SITE: https://${{ github.repository_owner }}--avatar-ses-web.us-east.modal.run
+        run: timeout 3500 python scripts/smoke_job.py "$SITE" "$PROMPT"
+      - name: Deneme videosundan kareler (günlüğe base64)
+        if: ${{ inputs.islem == 'deneme' }}
+        run: |
+          sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq ffmpeg > /dev/null
+          ffprobe -v error -show_entries format=duration:stream=width,height,r_frame_rate -of csv=p=0 deneme.mp4
+          ffmpeg -v error -y -i deneme.mp4 -vf "fps=1,scale=400:-2,tile=6x1" -frames:v 1 -q:v 4 kareler.jpg
+          echo "KARELER_BASLA"; base64 -w0 kareler.jpg; echo; echo "KARELER_BITTI"
+      - name: Deneme videosunu sakla
+        if: ${{ inputs.islem == 'deneme' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: deneme-videosu
+          path: deneme.mp4
+          retention-days: 3
       - name: Sırları kontrol et
         if: ${{ inputs.islem == 'yayinla' }}
         env:
@@ -59,7 +89,10 @@ jobs:
         if: ${{ inputs.islem == 'yayinla' }}
         env:
           AVS_ACCESS_TOKEN: ${{ secrets.AVS_ACCESS_TOKEN }}
-        run: modal secret create --force avatar-ses "AVS_ACCESS_TOKEN=$AVS_ACCESS_TOKEN" > /dev/null
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          modal secret create --force avatar-ses "AVS_ACCESS_TOKEN=$AVS_ACCESS_TOKEN" "FAL_KEY=$FAL_KEY" > /dev/null
+          [ -n "$FAL_KEY" ] && echo "Kling (fal.ai) etkin." || echo "FAL_KEY yok: video yerel Wan modeliyle üretilir."
       - name: Modelleri indir (ilk seferde 30-60 dk)
         if: ${{ inputs.islem == 'yayinla' && inputs.modelleri_indir }}
         env:

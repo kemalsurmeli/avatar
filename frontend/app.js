@@ -50,6 +50,9 @@ function loadInfo(info) {
   $("#consentText").textContent = info.consent_text;
   $("#mockBanner").hidden = info.mock_mode === "0";
   for (const [code, name] of Object.entries(info.languages)) $("#language").append(new Option(`${name} (${code})`, code));
+  const VNAMES = { kling: "Kling (bulut, ücretli)", wan14: "Wan 14B (kaliteli, önerilen)", wan: "Wan 5B (hızlı, düşük kalite)" };
+  for (const e of info.video_engines || ["wan"])
+    $("#videoEngine").append(new Option(VNAMES[e] || e, e, false, e === info.default_video_engine));
   for (const e of info.lipsync_engines) $("#engine").append(new Option(e, e, false, e === info.default_lipsync_engine));
   if (!window.isSecureContext || !navigator.mediaDevices || !window.MediaRecorder) {
     const r = form.querySelector("input[name=speech][value=record]");
@@ -173,6 +176,7 @@ function refresh() {
   $("#promptBox").hidden = !m.prompt;
   if (m.prompt) form.prompt.placeholder = m.prompt;
   $("#aspectRow").hidden = !m.aspect;
+  $("#videoEngineRow").hidden = !(mode === "i2v" || mode === "t2v") || $("#videoEngine").options.length < 2;
   setupDuration(m, mode);
 
   $("#speechBox").hidden = !m.speech;
@@ -245,6 +249,7 @@ form.addEventListener("submit", (ev) => {
   if (m.prompt) { fd.set("prompt", form.prompt.value.trim()); fd.set("seed", form.seed.value); }
   if (m.aspect) fd.set("aspect", form.aspect.value);
   if (m.dur) fd.set("seconds", form.seconds.value);
+  if (mode === "i2v" || mode === "t2v") fd.set("video_engine", form.video_engine.value);
   for (const name of ["target", "reference"]) {
     if (!m[name]) continue;
     if (chosen[name]) fd.set(`${name}_job`, chosen[name]); else fd.set(name, form[name].files[0]);
@@ -294,7 +299,8 @@ async function poll(id) {
   const mins = j.waited != null ? ` · ${Math.floor(j.waited / 60)} dk ${j.waited % 60} sn` : "";
   const pct = j.status === "running" && j.progress > 0 ? ` · %${Math.round(j.progress * 100)}` : "";
   $("#stage").textContent = (j.status === "queued" && j.queue_position > 0
-    ? `sırada (önünüzde ${j.queue_position} iş)` : (j.stage || "sırada")) + pct + mins;
+    ? `sırada (önünüzde ${j.queue_position} iş)` : (j.stage || "sırada")) + pct + mins
+    + (j.prompt_en ? `\nModele giden tarif: ${j.prompt_en}` : "");
   $("#bar").value = j.progress || 0;
   if (j.status === "error") { localStorage.removeItem("avs_last_job"); return fail(j.error); }
   if (j.status === "done") {

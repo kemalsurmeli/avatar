@@ -62,8 +62,11 @@ def update(job_id: str, **kw):
     put(job)
 
 
-def spawn(job_id: str):
-    fn = _modal().Function.from_name(APP_NAME, "run_job")
+FUNCTIONS = {"gpu": "run_job", "big": "run_job_big", "cpu": "run_job_cpu"}
+
+
+def spawn(job_id: str, kind: str = "gpu"):
+    fn = _modal().Function.from_name(APP_NAME, FUNCTIONS[kind])
     call = fn.spawn(job_id)
     update(job_id, call_id=call.object_id)
 

@@ -27,6 +27,14 @@ T2I_MODEL = os.getenv("AVS_T2I_MODEL", "flux")       # flux | sdxl
 EDIT_MODEL = os.getenv("AVS_EDIT_MODEL", "qwen")     # qwen | pix2pix
 VIDEO_LONG_SIDE = int(os.getenv("AVS_VIDEO_LONG_SIDE", "1280"))  # 832 = 480p, ücretsiz GPU için
 VIDEO_STEPS = int(os.getenv("AVS_VIDEO_STEPS", "40"))
+# Bulut video (fal.ai). Anahtar varsa video için Kling seçilebilir ve varsayılan olur.
+FAL_KEY = os.getenv("FAL_KEY") or os.getenv("AVS_FAL_KEY", "")
+FAL_T2V_MODEL = os.getenv("AVS_FAL_T2V_MODEL", "fal-ai/kling-video/v2.5-turbo/pro/text-to-video")
+FAL_I2V_MODEL = os.getenv("AVS_FAL_I2V_MODEL", "fal-ai/kling-video/v2.5-turbo/pro/image-to-video")
+VIDEO_ENGINE = os.getenv("AVS_VIDEO_ENGINE", "kling" if FAL_KEY else "wan14")  # kling | wan14 | wan
+# Kaliteli yerel video (Wan2.2-I2V-A14B): piksel alanı (832*480 = 480p, 1280*720 = 720p) ve adım sayısı
+VIDEO14_AREA = int(os.getenv("AVS_VIDEO14_AREA", str(832 * 480)))
+VIDEO14_STEPS = int(os.getenv("AVS_VIDEO14_STEPS", "40"))
 # Az RAM/VRAM (Colab/Kaggle): her işten sonra yüklü modelleri bellekten boşalt
 LOW_MEMORY = os.getenv("AVS_LOW_MEMORY", "0") == "1"
 

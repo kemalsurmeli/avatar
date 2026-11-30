@@ -206,7 +206,7 @@ def test_modal_queue_mode(monkeypatch):
     monkeypatch.setattr(remote_queue, "commit", lambda: None)
     monkeypatch.setattr(remote_queue, "reload", lambda: None)
 
-    def spawn(jid):
+    def spawn(jid, kind="gpu"):
         spawned.append(jid)
         threading.Thread(target=jobs.run_one, args=(jid,)).start()
     monkeypatch.setattr(remote_queue, "spawn", spawn)
@@ -246,3 +246,72 @@ def test_modal_failed_gpu_call_surfaces_error(monkeypatch):
     j1 = remote_queue.check_call(remote_queue.get("j1"))
     assert j1["status"] == "error" and "CUDA out of memory" in j1["error"]
     assert remote_queue.check_call(remote_queue.get("j2"))["status"] == "queued"
+
+
+def test_kling_cloud_video(monkeypatch):
+    """Kling (fal.ai) yolu: 12 sn istek -> 10+5 sn parça, son kareden devam, birleştirme, 12 sn'ye kırpma."""
+    from backend.app import config
+    from backend.app.pipelines import cloud
+    v, img, _ = _fixtures()
+    calls = []
+
+    def fake_run(model, args, progress, lo, hi, limit=1200):
+        calls.append((model, args["duration"], "image_url" in args))
+        progress(hi)
+        return {"video": {"url": f"fake://{len(calls)}"}}
+
+    def fake_download(url, dst):
+        n = 10 if calls[-1][1] == "10" else 5
+        subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", f"testsrc=size=320x240:rate=24", "-t", str(n),
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(dst)], check=True, capture_output=True)
+        return dst
+
+    monkeypatch.setattr(config, "FAL_KEY", "test")
+    monkeypatch.setattr(cloud, "_run", fake_run)
+    monkeypatch.setattr(cloud, "_download", fake_download)
+    with TestClient(app) as c:
+        info = c.get("/api/info").json()
+        assert info["video_engines"] == ["kling", "wan14", "wan"]
+        r = c.post("/api/jobs", data={"mode": "t2v", "consent": "true", "prompt": "sahilde koşan köpek",
+                                      "seconds": "12", "video_engine": "kling"})
+        j = _wait(c, r.json()["id"])
+        assert j["status"] == "done", j
+        assert [x[1:] for x in calls] == [("10", False), ("5", True)]
+        out = tmp / "kling.mp4"
+        out.write_bytes(c.get(f"/api/jobs/{j['id']}/result").content)
+        assert abs(media.duration(out) - 12) < 0.5
+        calls.clear()
+        with open(img, "rb") as f:
+            r = c.post("/api/jobs", data={"mode": "i2v", "consent": "true", "prompt": "gülümsesin",
+                                          "seconds": "5", "video_engine": "kling"}, files={"target": ("a.png", f)})
+        j = _wait(c, r.json()["id"])
+        assert j["status"] == "done", j
+        assert calls == [(config.FAL_I2V_MODEL, "5", True)]
+    monkeypatch.setattr(config, "FAL_KEY", "")
+    with TestClient(app) as c:
+        r = c.post("/api/jobs", data={"mode": "t2v", "consent": "true", "prompt": "x", "video_engine": "kling"})
+        assert r.status_code == 400
+
+
+def test_wan14_default_and_translation(monkeypatch):
+    """Varsayılan video motoru Wan 14B; Modal'da büyük GPU'ya gider; Türkçe tarif çeviriye girer."""
+    from backend.app import config, jobs, remote_queue
+    from backend.app.pipelines import translate
+    assert translate.looks_english("a woman walking on the beach at sunset")
+    assert not translate.looks_english("gün batımında sahilde yürüyen kadın")
+    seen = []
+    monkeypatch.setattr(translate, "to_english", lambda t: seen.append(t) or "a dog running on the beach")
+    with TestClient(app) as c:
+        info = c.get("/api/info").json()
+        assert info["default_video_engine"] == "wan14"
+        r = c.post("/api/jobs", data={"mode": "t2v", "consent": "true", "prompt": "sahilde koşan köpek", "seconds": "7"})
+        j = _wait(c, r.json()["id"])
+        assert j["status"] == "done", j
+        assert j["prompt_en"] == "a dog running on the beach" and seen == ["sahilde koşan köpek"]
+        out = tmp / "w14.mp4"
+        out.write_bytes(c.get(f"/api/jobs/{j['id']}/result").content)
+        assert abs(media.duration(out) - 7) < 0.3
+    assert jobs.worker_kind("i2v", {"video_engine": "wan14"}) == "big"
+    assert jobs.worker_kind("t2v", {"video_engine": "kling"}) == "cpu"
+    assert jobs.worker_kind("faceswap", {"video_engine": "wan14"}) == "gpu"
+    assert set(remote_queue.FUNCTIONS.values()) == {"run_job", "run_job_big", "run_job_cpu"}
