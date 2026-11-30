@@ -144,12 +144,12 @@
           <input type="file" name="voice_ref" accept="audio/*"></label>
       </div>
       <div id="syncBox" hidden>
-        <label class="check"><input type="checkbox" name="sync" checked> Dudakları sesle senkronize et (her dilde)</label>
+        <label class="check" id="syncCheck"><input type="checkbox" name="sync" checked> Dudakları sesle senkronize et (her dilde)</label>
         <label id="fitRow">Süre farklıysa
           <select name="fit"><option value="video">Video süresi esas (ses kırpılır)</option>
             <option value="audio">Ses süresi esas (video son karede bekler)</option></select></label>
-        <details><summary>Gelişmiş</summary>
-          <label>Dudak senkronizasyonu motoru <select name="lipsync_engine" id="engine"></select></label>
+        <details id="engineBox"><summary>Model</summary>
+          <label>Dudak senkronizasyonu modeli <select name="lipsync_engine" id="engine"></select></label>
         </details>
       </div>
     </fieldset>

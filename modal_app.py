@@ -49,7 +49,7 @@ ENV = {
     "AVS_LIVEPORTRAIT_PYTHON": "/venvs/liveportrait/bin/python",
     "AVS_LATENTSYNC_PYTHON": "/venvs/latentsync/bin/python",
     "AVS_WAV2LIP_PYTHON": "/venvs/wav2lip/bin/python",
-    "AVS_LIPSYNC_ENGINE": "wav2lip",  # site yalnızca dudak senkronizasyonu yapar (Wav2Lip GAN)
+    "AVS_LIPSYNC_ENGINE": "latentsync",  # varsayılan: LatentSync 1.5 (en net); Wav2Lip arayüzden seçilebilir
     "COQUI_TOS_AGREED": "1",
     "HF_HUB_DISABLE_PROGRESS_BARS": "1",
     "HF_HOME": "/models/.hf",

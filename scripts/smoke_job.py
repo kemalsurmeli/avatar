@@ -32,9 +32,11 @@ def wait(job):
 
 if prompt.startswith("is:"):  # var olan işin çıktısını indir: "is:<id>"
     job = prompt[3:]
-elif prompt.startswith("dudak:"):
+elif prompt.startswith("dudak"):
     # Dudak senkronizasyonu denemesi: önce yüz görseli üretilir, sonra ona Türkçe ses konuşturulur.
-    # "dudak:<söylenecek metin>"
+    # "dudak:<söylenecek metin>" ya da motor seçerek "dudak-wav2lip:<metin>"
+    head, _, said = prompt.partition(":")
+    engine = head[6:] if head.startswith("dudak-") else ""
     print("dudak motorları:", call("/api/info").get("lipsync_engines"), flush=True)
     face = call("/api/jobs", {"mode": "t2i", "consent": "true", "aspect": "1:1",
                               "prompt": "close-up portrait photo of a smiling man looking straight at the camera, "
@@ -46,8 +48,8 @@ elif prompt.startswith("dudak:"):
     # Sitedeki akışın aynısı: ses dosyası yüklenir (espeak-ng ile Türkçe konuşma üretilir)
     import subprocess
     import uuid
-    subprocess.run(["espeak-ng", "-v", "tr", "-s", "150", "-w", "konusma.wav", prompt[6:].strip()], check=True)
-    fields = {"mode": "lipsync", "consent": "true", "target_job": face, "sync": "true"}
+    subprocess.run(["espeak-ng", "-v", "tr", "-s", "150", "-w", "konusma.wav", said.strip()], check=True)
+    fields = {"mode": "lipsync", "consent": "true", "target_job": face, "sync": "true", "lipsync_engine": engine}
     b = uuid.uuid4().hex
     body = b"".join(f"--{b}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
                     for k, v in fields.items())
