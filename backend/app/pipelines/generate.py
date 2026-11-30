@@ -163,7 +163,7 @@ def _area_size(width: int, height: int, area: int) -> tuple[int, int]:
 
 
 def image_to_video_hq(image: Path, prompt: str, dst: Path, seconds: float = 5, seed: int | None = None,
-                      progress=lambda p: None) -> Path:
+                      progress=lambda p: None, area: int | None = None) -> Path:
     """Wan2.2-I2V-A14B ile görseli canlandırır (yüz, hareket ve tarife uyum 5B'den çok daha iyi)."""
     if use_mock([WAN14_DIR / "model_index.json"]):
         return _mock_video(image, dst, seconds)
@@ -175,7 +175,7 @@ def image_to_video_hq(image: Path, prompt: str, dst: Path, seconds: float = 5, s
     n = max(1, math.ceil(min(max(seconds, 2.0), config.MAX_SECONDS) / seg - 0.05))
     steps = config.VIDEO14_STEPS
     parts, start = [], Image.open(image).convert("RGB")
-    w, h = _area_size(start.width, start.height, config.VIDEO14_AREA)
+    w, h = _area_size(start.width, start.height, area or config.VIDEO14_AREA)
     for i in range(n):
         frames = pipe(image=start.resize((w, h), Image.LANCZOS), prompt=prompt, negative_prompt=WAN_NEGATIVE_ZH,
                       width=w, height=h, num_frames=WAN14_FRAMES, guidance_scale=3.5, num_inference_steps=steps,
@@ -192,7 +192,7 @@ def image_to_video_hq(image: Path, prompt: str, dst: Path, seconds: float = 5, s
 
 
 def text_to_video_hq(prompt: str, dst: Path, seconds: float = 5, aspect: str = "16:9", seed: int | None = None,
-                     progress=lambda p: None) -> Path:
+                     progress=lambda p: None, area: int | None = None) -> Path:
     """Önce tarife sadık, kaliteli bir ilk kare (FLUX/SDXL), sonra Wan 14B ile canlandırma."""
     key = dst.parent / "t2v_key.png"
     progress(0.01)
@@ -208,7 +208,7 @@ def text_to_video_hq(prompt: str, dst: Path, seconds: float = 5, aspect: str = "
     except Exception:  # noqa: BLE001  (MOCK)
         pass
     progress(0.08)
-    return image_to_video_hq(key, prompt, dst, seconds, seed, lambda x: progress(0.08 + 0.92 * x))
+    return image_to_video_hq(key, prompt, dst, seconds, seed, lambda x: progress(0.08 + 0.92 * x), area)
 
 
 def _step_cb(progress, lo: float, hi: float, steps: int):

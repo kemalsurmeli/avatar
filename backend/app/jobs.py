@@ -115,13 +115,20 @@ def _to_video(target: Path, work: Path, seconds: float, wanted: float) -> Path:
     return media.normalize_video(target, work / "base.mp4", wanted or config.MAX_SECONDS, loop=loop)
 
 
-def _finish(job_id: str, result: Path, seconds: float | None = None) -> Path:
-    """Zorunlu filigran + çıktı klasörüne taşıma."""
+def _finish(job_id: str, result: Path, seconds: float | None = None, p: dict | None = None) -> Path:
+    """Zorunlu filigran + seçilen oran/çözünürlük + çıktı klasörüne taşıma."""
     if media.kind_of(result) == "image":
         out = config.OUTPUT_DIR / f"{job_id}.png"
         return media.watermark_image(result, out)
     out = config.OUTPUT_DIR / f"{job_id}.mp4"
-    return media.watermark(result, out, job_id, seconds)
+    p = p or {}
+    vf = media.frame_filter(p.get("aspect") or "orig", p.get("resolution") or "auto")
+    return media.watermark(result, out, job_id, seconds, vf)
+
+
+def _video_area(p: dict) -> int:
+    """Üretim çözünürlüğü: 720p ve üstü 1280x720 alanında üretilir (1080p sonra büyütülür)."""
+    return 1280 * 720 if p.get("resolution") in ("720", "1080") else config.VIDEO14_AREA
 
 
 def process(job_id: str) -> Path:
@@ -145,41 +152,47 @@ def process(job_id: str) -> Path:
         if en != p["prompt"]:
             _update(job_id, prompt_en=en)
         p = dict(p, prompt=en)
+    aspect = p.get("aspect") or "orig"
+    gen_aspect = aspect if aspect != "orig" else ("1:1" if mode == "t2i" else "16:9")
+    if mode == "i2v" and aspect != "orig":
+        p = dict(p, target=str(media.crop_image(Path(p["target"]), work / "i2v_src.png", aspect)))
     engine = p.get("video_engine") or "wan"
     if engine == "wan14" and not generate.wan14_ready() and config.MOCK_MODE != "1":
         engine = "wan"  # büyük model indirilmemişse hafif modele düş
     if mode == "i2v" and engine == "wan14":
         out = generate.image_to_video_hq(Path(p["target"]), p["prompt"], work / "i2v.mp4", seconds, seed,
-                                         stage("Wan 14B: model yükleniyor, görsel canlandırılıyor", 0.05, 0.92))
-        return _finish(job_id, out, seconds)
+                                         stage("Wan 14B: model yükleniyor, görsel canlandırılıyor", 0.05, 0.92),
+                                         area=_video_area(p))
+        return _finish(job_id, out, seconds, p)
     if mode == "t2v" and engine == "wan14":
-        out = generate.text_to_video_hq(p["prompt"], work / "t2v.mp4", seconds, p.get("aspect", "16:9"), seed,
-                                        stage("ilk kare çiziliyor, sonra Wan 14B ile canlandırılıyor", 0.05, 0.92))
-        return _finish(job_id, out, seconds)
+        out = generate.text_to_video_hq(p["prompt"], work / "t2v.mp4", seconds, gen_aspect, seed,
+                                        stage("ilk kare çiziliyor, sonra Wan 14B ile canlandırılıyor", 0.05, 0.92),
+                                        area=_video_area(p))
+        return _finish(job_id, out, seconds, p)
     if mode == "t2i":
         stage("görsel üretiliyor", 0.05, 0.9)
-        return _finish(job_id, generate.text_to_image(p["prompt"], work / "t2i.png", p.get("aspect", "1:1"), seed))
+        return _finish(job_id, generate.text_to_image(p["prompt"], work / "t2i.png", gen_aspect, seed))
     if mode == "edit":
         stage("görsel düzenleniyor", 0.05, 0.9)
         return _finish(job_id, generate.edit_image(Path(p["target"]), p["prompt"], work / "edit.png", seed))
     if mode in ("i2v", "t2v") and engine == "kling":
         image = Path(p["target"]) if mode == "i2v" else None
-        out = cloud.video(p["prompt"], work / f"{mode}.mp4", seconds, p.get("aspect", "16:9"), image,
+        out = cloud.video(p["prompt"], work / f"{mode}.mp4", seconds, gen_aspect, image,
                           stage("Kling ile video üretiliyor (genelde 1-3 dk)", 0.05, 0.92))
-        return _finish(job_id, out, seconds)
+        return _finish(job_id, out, seconds, p)
     if mode == "i2v":
         out = generate.image_to_video(Path(p["target"]), p["prompt"], work / "i2v.mp4", seconds, seed,
                                       stage("model yükleniyor, görsel canlandırılıyor", 0.05, 0.92))
-        return _finish(job_id, out, seconds)
+        return _finish(job_id, out, seconds, p)
     if mode == "t2v":
-        out = generate.text_to_video(p["prompt"], work / "t2v.mp4", seconds, p.get("aspect", "16:9"), seed,
+        out = generate.text_to_video(p["prompt"], work / "t2v.mp4", seconds, gen_aspect, seed,
                                      stage("model yükleniyor, video üretiliyor", 0.05, 0.92))
-        return _finish(job_id, out, seconds)
+        return _finish(job_id, out, seconds, p)
     if mode == "v2v":
         stage("video tarife göre değiştiriliyor", 0.05, 0.92)
         base = media.normalize_video(Path(p["target"]), work / "base.mp4", min(seconds, generate.V2V_MAX_SECONDS))
         out = generate.video_to_video(base, p["prompt"], work / "v2v.mp4", seed=seed)
-        return _finish(job_id, media.mux(out, media.extract_audio(base, work / "orig.wav"), work / "v2v_a.mp4"))
+        return _finish(job_id, media.mux(out, media.extract_audio(base, work / "orig.wav"), work / "v2v_a.mp4"), p=p)
 
     # ---- Yüz / karakter değiştirme ve ses
     speech = _speech(p, work, stage, wanted or config.MAX_SECONDS)
@@ -219,7 +232,7 @@ def process(job_id: str) -> Path:
         result = media.add_audio(video, speech, work / "with_audio.mp4", "video" if wanted else p.get("fit", "video"))
 
     stage("filigran ekleniyor", 0.92, 1.0)
-    return _finish(job_id, result, wanted or None)
+    return _finish(job_id, result, wanted or None, p)
 
 
 def run_one(job_id: str):

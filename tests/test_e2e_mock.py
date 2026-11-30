@@ -315,3 +315,34 @@ def test_wan14_default_and_translation(monkeypatch):
     assert jobs.worker_kind("t2v", {"video_engine": "kling"}) == "cpu"
     assert jobs.worker_kind("faceswap", {"video_engine": "wan14"}) == "gpu"
     assert set(remote_queue.FUNCTIONS.values()) == {"run_job", "run_job_big", "run_job_cpu"}
+
+
+def test_output_aspect_and_resolution():
+    """Çıktı oranı (ortadan kırpma) ve çözünürlük (kısa kenar) seçilebilir; Orijinal kaynağı korur."""
+    v, img, a = _fixtures()  # v: 320x240
+
+    def size(path):
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=width,height", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+        return tuple(int(x) for x in out.stdout.strip().split(","))
+
+    with TestClient(app) as c:
+        def run(data, files=None):
+            r = c.post("/api/jobs", data={"consent": "true", **data}, files=files or {})
+            assert r.status_code == 200, r.text
+            j = _wait(c, r.json()["id"])
+            assert j["status"] == "done", j
+            out = tmp / f"r_{j['id']}.mp4"
+            out.write_bytes(c.get(f"/api/jobs/{j['id']}/result").content)
+            return size(out)
+
+        ref = {"reference": ("f.png", img.read_bytes())}
+        tgt = {"target": ("t.mp4", v.read_bytes())}
+        assert run({"mode": "faceswap", "seconds": "2"}, {**tgt, **ref}) == (320, 240)           # orijinal
+        assert run({"mode": "faceswap", "seconds": "2", "aspect": "9:16", "resolution": "720"}, {**tgt, **ref}) == (720, 1280)
+        assert run({"mode": "faceswap", "seconds": "2", "aspect": "4:5", "resolution": "480"}, {**tgt, **ref}) == (480, 600)
+        assert run({"mode": "t2v", "prompt": "deniz", "seconds": "2", "aspect": "1:1", "resolution": "480"}) == (480, 480)
+        w, h = run({"mode": "i2v", "prompt": "yaklaş", "seconds": "2", "aspect": "16:9", "resolution": "720"},
+                   {"target": ("f.png", img.read_bytes())})
+        assert (w, h) == (1280, 720)
+        assert c.post("/api/jobs", data={"consent": "true", "mode": "t2v", "prompt": "x", "resolution": "4k"}).status_code == 400

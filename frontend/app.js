@@ -10,12 +10,12 @@ let picking = null;             // "Çıktılarımdan" seçimi bekleyen slot
 const MODES = {
   t2i:  { prompt: "Görseli tarif edin (ör. 'gün batımında sahilde yürüyen kırmızı montlu kadın, sinematik')", aspect: true },
   edit: { target: ["image", "Düzenlenecek görsel"], prompt: "Ne değişsin? (ör. 'arka planı gece İstanbul yap', 'anime stiline çevir')" },
-  i2v:  { target: ["image", "Canlandırılacak görsel"], prompt: "Hareketi tarif edin (ör. 'kameraya dönüp gülümsüyor, saçları rüzgârda')", dur: "gen" },
-  t2v:  { prompt: "Videoyu tarif edin (sahne, hareket, kamera)", aspect: true, dur: "gen" },
-  v2v:  { target: ["video", "Değiştirilecek video"], prompt: "Görünüm nasıl değişsin? (ör. 'çizgi film stili', 'karlı bir ormanda')", dur: "gen", durMax: 5 },
-  faceswap:  { target: ["any", "Yüzü değişecek video veya fotoğraf"], reference: "Yeni yüz (fotoğraf)", speech: true, dur: "auto" },
-  character: { target: ["video", "Hareketi verecek video (sürücü)"], reference: "Karakter / avatar görseli", speech: true, dur: "auto" },
-  audio:     { target: ["any", "Ses eklenecek video veya fotoğraf"], speech: "required", dur: "auto" },
+  i2v:  { target: ["image", "Canlandırılacak görsel"], prompt: "Hareketi tarif edin (ör. 'kameraya dönüp gülümsüyor, saçları rüzgârda')", dur: "gen", aspect: "orig", res: true },
+  t2v:  { prompt: "Videoyu tarif edin (sahne, hareket, kamera)", aspect: true, dur: "gen", res: true },
+  v2v:  { target: ["video", "Değiştirilecek video"], prompt: "Görünüm nasıl değişsin? (ör. 'çizgi film stili', 'karlı bir ormanda')", dur: "gen", durMax: 5, aspect: "orig", res: true },
+  faceswap:  { target: ["any", "Yüzü değişecek video veya fotoğraf"], reference: "Yeni yüz (fotoğraf)", speech: true, dur: "auto", aspect: "orig", res: true },
+  character: { target: ["video", "Hareketi verecek video (sürücü)"], reference: "Karakter / avatar görseli", speech: true, dur: "auto", aspect: "orig", res: true },
+  audio:     { target: ["any", "Ses eklenecek video veya fotoğraf"], speech: "required", dur: "auto", aspect: "orig", res: true },
 };
 const LABEL = { t2i: "Görsel", edit: "Düzenleme", i2v: "Video", t2v: "Video", v2v: "Video", faceswap: "Yüz", character: "Karakter", audio: "Ses" };
 
@@ -176,6 +176,13 @@ function refresh() {
   $("#promptBox").hidden = !m.prompt;
   if (m.prompt) form.prompt.placeholder = m.prompt;
   $("#aspectRow").hidden = !m.aspect;
+  $("#resRow").hidden = !m.res;
+  $("#formatBox").hidden = !m.aspect && !m.res;
+  // "Orijinal" yalnızca kaynağı olan adımlarda; metinden üretimde gerçek bir oran gerekir
+  const orig = form.aspect.querySelector("option[value=orig]");
+  orig.hidden = orig.disabled = m.aspect !== "orig";
+  const defAspect = m.aspect === "orig" ? "orig" : mode === "t2i" ? "1:1" : "16:9";
+  if (!form.aspect.dataset.touched || (m.aspect === true && form.aspect.value === "orig")) form.aspect.value = defAspect;
   $("#videoEngineRow").hidden = !(mode === "i2v" || mode === "t2v") || $("#videoEngine").options.length < 2;
   setupDuration(m, mode);
 
@@ -229,6 +236,7 @@ function showDur() {
   $$("#durChips button").forEach((b) => b.classList.toggle("on", +b.dataset.v === v));
 }
 form.seconds.addEventListener("input", showDur);
+form.aspect.addEventListener("change", () => { form.aspect.dataset.touched = "1"; });
 
 /* ---------- Gönder ---------- */
 form.addEventListener("submit", (ev) => {
@@ -248,6 +256,7 @@ form.addEventListener("submit", (ev) => {
   fd.set("consent", "true");
   if (m.prompt) { fd.set("prompt", form.prompt.value.trim()); fd.set("seed", form.seed.value); }
   if (m.aspect) fd.set("aspect", form.aspect.value);
+  if (m.res) fd.set("resolution", form.resolution.value);
   if (m.dur) fd.set("seconds", form.seconds.value);
   if (mode === "i2v" || mode === "t2v") fd.set("video_engine", form.video_engine.value);
   for (const name of ["target", "reference"]) {
@@ -267,6 +276,7 @@ form.addEventListener("submit", (ev) => {
 
   $("#submit").disabled = true; showStatus();
   $("#stage").textContent = "gönderiliyor… 0%";
+  $("#pct").textContent = "%0";
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/jobs");
   xhr.setRequestHeader("X-Access-Token", token);
@@ -297,11 +307,12 @@ async function poll(id) {
     j = await r.json();
   } catch { pollTimer = setTimeout(() => poll(id), 3000); return; }
   const mins = j.waited != null ? ` · ${Math.floor(j.waited / 60)} dk ${j.waited % 60} sn` : "";
-  const pct = j.status === "running" && j.progress > 0 ? ` · %${Math.round(j.progress * 100)}` : "";
+  const pct = "";  // yüzde artık çubuğun üzerinde
   $("#stage").textContent = (j.status === "queued" && j.queue_position > 0
     ? `sırada (önünüzde ${j.queue_position} iş)` : (j.stage || "sırada")) + pct + mins
     + (j.prompt_en ? `\nModele giden tarif: ${j.prompt_en}` : "");
   $("#bar").value = j.progress || 0;
+  $("#pct").textContent = j.status === "done" ? "%100" : `%${Math.floor((j.progress || 0) * 100)}`;
   if (j.status === "error") { localStorage.removeItem("avs_last_job"); return fail(j.error); }
   if (j.status === "done") {
     localStorage.removeItem("avs_last_job");
