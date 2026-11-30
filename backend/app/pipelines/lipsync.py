@@ -52,6 +52,19 @@ def required_files(engine: str) -> list[Path]:
     }[engine]
 
 
+def _link_insightface(repo: Path):
+    """LatentSync yüz bulucusu checkpoints/auxiliary/models/buffalo_l ister; yüz değiştirmenin
+    zaten indirdiği buffalo_l modelleri bağlanır (yoksa insightface kendisi indirmeye çalışır)."""
+    dst = repo / "checkpoints" / "auxiliary" / "models" / "buffalo_l"
+    src = config.MODELS_DIR / "insightface" / "models" / "buffalo_l"
+    if not dst.exists() and (src / "det_10g.onnx").exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            dst.symlink_to(src, target_is_directory=True)
+        except OSError:
+            shutil.copytree(src, dst)
+
+
 def run(video: Path, audio: Path, dst: Path, progress=lambda p: None,
         engine: str | None = None) -> Path:
     """video'daki konuşan yüzün dudaklarını audio ile eşler; çıktı ses içerir."""
@@ -65,12 +78,16 @@ def run(video: Path, audio: Path, dst: Path, progress=lambda p: None,
     progress(0.1)
     out = dst.parent / f"lipsync_{engine}.mp4"
     cwd = repo
+    if engine == "latentsync":
+        _link_insightface(repo)
     if engine == "wav2lip":
         cwd = dst.parent / "wav2lip_run"
         (cwd / "temp").mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(_cmd(engine, repo, video, audio, out), cwd=cwd, capture_output=True, text=True)
     if proc.returncode != 0 or not out.exists() and engine != "musetalk":
         err = (proc.stderr or proc.stdout)[-2000:]
+        print(f"[lipsync/{engine}] çıkış={proc.returncode}\n--- stdout ---\n{proc.stdout[-4000:]}\n--- stderr ---\n{proc.stderr[-8000:]}",
+              flush=True)
         if "Face not detected" in err:
             raise RuntimeError("Videoda yüz bulunamadı. Yüzün net ve kameraya dönük olduğu bir video deneyin.")
         raise RuntimeError(f"{engine} hatası:\n" + err)
