@@ -14,7 +14,7 @@ from .pipelines import cloud, generate, lipsync, tts
 
 FRONTEND = config.ROOT / "frontend"
 MODES = {"t2i", "edit", "i2v", "t2v", "v2v", "faceswap", "character", "audio"}
-ASPECTS = {"16:9", "9:16", "1:1", "4:3", "3:4"}
+ASPECTS = {"16:9", "9:16", "1:1", "4:5", "4:3", "3:4"}
 
 
 @asynccontextmanager
@@ -117,7 +117,8 @@ async def create_job(
     audio: UploadFile | None = File(None),
     voice_ref: UploadFile | None = File(None),
     prompt: str = Form(""),
-    aspect: str = Form("16:9"),
+    aspect: str = Form(""),  # boş/orig = kaynağın oranı (t2v: 16:9, t2i: 1:1)
+    resolution: str = Form("auto"),  # auto | 480 | 720 | 1080 (kısa kenar)
     seconds: float = Form(0.0),  # 0 = otomatik (kaynak/ses süresi)
     seed: str = Form(""),
     text: str = Form(""),
@@ -141,7 +142,9 @@ async def create_job(
         raise HTTPException(400, "Metin çok uzun.")
     if video_engine and video_engine not in video_engines():
         raise HTTPException(400, "Bu video modeli kullanılamıyor.")
-    if aspect not in ASPECTS:
+    if resolution not in ("auto", *media.RESOLUTIONS):
+        raise HTTPException(400, "Geçersiz çözünürlük.")
+    if aspect not in ASPECTS | {"", "orig"}:
         raise HTTPException(400, "Geçersiz en-boy oranı.")
     if fit not in ("video", "audio"):
         raise HTTPException(400, "Geçersiz ses uyumu.")
@@ -175,7 +178,7 @@ async def create_job(
         raise HTTPException(400, "Ses dosyası, kayıt ya da metin gerekli.")
 
     params = {k: str(v) for k, v in files.items() if v}
-    params.update(prompt=prompt.strip(), aspect=aspect, seconds=0.0 if seconds <= 0 else min(max(seconds, 1.0), config.MAX_SECONDS),
+    params.update(prompt=prompt.strip(), aspect=aspect or "orig", resolution=resolution, seconds=0.0 if seconds <= 0 else min(max(seconds, 1.0), config.MAX_SECONDS),
                   seed=seed, text=text.strip(), language=language, sync=sync, fit=fit,
                   lipsync_engine=lipsync_engine, all_faces=all_faces,
                   video_engine=video_engine or default_video_engine(), target_job=target_job)

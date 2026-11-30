@@ -97,13 +97,46 @@ def _drawtext_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
 
 
-def watermark(src: Path, dst: Path, job_id: str, max_seconds: float | None = None) -> Path:
-    """Görünür filigran + dosya metadata'sına 'AI üretimi' etiketi ekler. Kapatılamaz."""
+RESOLUTIONS = {"480": 480, "720": 720, "1080": 1080}
+
+
+def frame_filter(aspect: str = "orig", resolution: str = "auto") -> str | None:
+    """Çıktı oranı (ortadan kırparak doldurur) ve çözünürlük (kısa kenar) için ffmpeg filtresi."""
+    parts = []
+    if aspect and aspect != "orig":
+        a, b = (int(x) for x in aspect.split(":"))
+        r = a / b
+        parts.append(f"crop='trunc(if(gt(iw/ih,{r}),ih*{r},iw)/2)*2':'trunc(if(gt(iw/ih,{r}),ih,iw/{r})/2)*2'")
+    short = RESOLUTIONS.get(resolution or "auto")
+    if short and aspect and aspect != "orig":
+        # Oran belli: tam hedef boyuta ölçekle (yuvarlama kaymasın), kenarlar çift sayı
+        w, h = (short, round(short * b / a / 2) * 2) if a <= b else (round(short * a / b / 2) * 2, short)
+        parts.append(f"scale={w}:{h}:flags=lanczos,setsar=1")
+    elif short:
+        parts.append(f"scale='if(gte(iw,ih),-2,{short})':'if(gte(iw,ih),{short},-2)':flags=lanczos")
+    return ",".join(parts) or None
+
+
+def crop_image(src: Path, dst: Path, aspect: str) -> Path:
+    """Görseli istenen orana ortadan kırpar (video üretmeden önce)."""
+    vf = frame_filter(aspect)
+    if not vf:
+        return src
+    run(["ffmpeg", "-y", "-i", str(src), "-vf", vf, "-frames:v", "1", "-update", "1", str(dst)])
+    return dst
+
+
+def watermark(src: Path, dst: Path, job_id: str, max_seconds: float | None = None,
+              pre_vf: str | None = None) -> Path:
+    """Görünür filigran + dosya metadata'sına 'AI üretimi' etiketi ekler. Kapatılamaz.
+    pre_vf: filigrandan önce uygulanacak oran/çözünürlük filtresi."""
     text = _drawtext_escape(config.WATERMARK_TEXT)
     vf = (
         f"drawtext=text='{text}':fontcolor=white@0.75:fontsize=h/24:"
         f"box=1:boxcolor=black@0.35:boxborderw=8:x=w-tw-20:y=h-th-20"
     )
+    if pre_vf:
+        vf = f"{pre_vf},{vf}"
     limit = min(max_seconds or config.MAX_SECONDS, config.MAX_SECONDS)
     args = ["ffmpeg", "-y", "-i", str(src), "-t", f"{limit:.2f}", "-vf", vf,
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast"]

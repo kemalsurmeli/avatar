@@ -87,18 +87,28 @@
       <div id="promptBox">
         <label><span id="promptLabel">Tarif</span>
           <textarea name="prompt" maxlength="1000" rows="4"></textarea></label>
-        <div class="row">
-          <label id="aspectRow">Oran
-            <select name="aspect">
-              <option value="16:9">16:9 yatay</option><option value="9:16">9:16 dikey (telefon)</option>
-              <option value="1:1">1:1 kare</option><option value="4:3">4:3</option><option value="3:4">3:4</option>
-            </select></label>
-        </div>
         <label id="videoEngineRow">Video modeli
           <select name="video_engine" id="videoEngine"></select></label>
         <details><summary>Gelişmiş</summary>
           <label>Tohum (aynı sonucu tekrar almak için, boş = rastgele) <input type="number" name="seed" inputmode="numeric"></label>
         </details>
+      </div>
+
+      <div class="row" id="formatBox">
+        <label id="aspectRow">Oran
+          <select name="aspect">
+            <option value="orig">Orijinal</option>
+            <option value="16:9">16:9 yatay</option><option value="9:16">9:16 dikey (telefon)</option>
+            <option value="1:1">1:1 kare</option><option value="4:5">4:5 (Instagram)</option>
+            <option value="4:3">4:3</option><option value="3:4">3:4</option>
+          </select></label>
+        <label id="resRow">Boyut
+          <select name="resolution">
+            <option value="auto">Otomatik</option>
+            <option value="480">480p (hızlı, ucuz)</option>
+            <option value="720">720p (HD)</option>
+            <option value="1080">1080p (Full HD)</option>
+          </select></label>
       </div>
       <div id="durBox">
         <div class="durHead"><span>Çıktı süresi</span><b id="secVal">Otomatik</b></div>
@@ -154,7 +164,7 @@
   <section id="status" hidden>
     <h2>Durum</h2>
     <p id="stage">—</p>
-    <progress id="bar" max="1" value="0"></progress>
+    <div class="barwrap"><progress id="bar" max="1" value="0"></progress><span id="pct">%0</span></div>
     <p class="note" id="bgNote">Ekranı kapatabilirsiniz, iş sunucuda devam eder.</p>
     <p id="error" class="error" hidden></p>
     <div id="resultBox"></div>
