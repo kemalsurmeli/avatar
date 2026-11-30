@@ -68,6 +68,21 @@ def worker_kind(mode: str, params: dict) -> str:
     return "gpu"
 
 
+def recent_done(limit: int = 40) -> list[dict]:
+    """Süresi dolmamış, tamamlanmış son işler (Çıktılarım'ı sunucudan tamamlamak için)."""
+    cutoff = time.time() - config.OUTPUT_TTL_HOURS * 3600
+    if _remote():
+        from . import remote_queue
+        rows = [j for _, j in remote_queue.store().items()]
+    else:
+        with _db() as con:
+            rows = [dict(r, params=json.loads(r["params"])) for r in
+                    con.execute("SELECT * FROM jobs WHERE status='done' ORDER BY created DESC LIMIT ?", (limit,))]
+    rows = [j for j in rows if j.get("status") == "done" and j.get("output") and j.get("created", 0) > cutoff]
+    rows.sort(key=lambda j: j.get("created", 0), reverse=True)
+    return rows[:limit]
+
+
 def get(job_id: str) -> dict | None:
     if _remote():
         from . import remote_queue
@@ -240,6 +255,12 @@ def run_one(job_id: str):
     try:
         _update(job_id, status="running", stage="başlıyor", progress=0.0)
         out = process(job_id)
+        if _remote():
+            # Önce dosyayı diğer konteynerlere görünür yap, SONRA "bitti" de: aksi halde telefon
+            # çıktıyı istediğinde dosya henüz görünmüyor ve video bozuk açılıyordu.
+            _update(job_id, stage="çıktı kaydediliyor", progress=0.99)
+            from . import remote_queue
+            remote_queue.commit()
         _update(job_id, status="done", progress=1.0, stage="tamamlandı", output=str(out))
         safety.audit("job_done", job_id)
     except Exception as e:  # noqa: BLE001

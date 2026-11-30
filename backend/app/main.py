@@ -201,12 +201,23 @@ def job_status(job_id: str):
     return d
 
 
+@app.get("/api/jobs")
+def recent_jobs():
+    """Sunucudaki son çıktılar: telefonun yerel listesi silinse bile Çıktılarım dolu kalır."""
+    return [{"id": j["id"], "mode": j["mode"], "created": j.get("created"), "prompt": j["params"].get("prompt", ""),
+             "kind": media.kind_of(Path(j["output"]))} for j in jobs.recent_done()]
+
+
 @app.get("/api/jobs/{job_id}/result")
 def job_result(job_id: str):
     job = jobs.get(job_id)
-    if job and job["status"] == "done" and config.QUEUE == "modal" and not Path(job["output"]).exists():
+    if job and job["status"] == "done" and config.QUEUE == "modal":
         from . import remote_queue
-        remote_queue.reload()  # çıktı başka (GPU) konteynerde yazıldı
+        for _ in range(4):  # çıktı başka (GPU) konteynerde yazıldı; görünmesi birkaç saniye sürebilir
+            if Path(job["output"]).exists():
+                break
+            remote_queue.reload()
+            time.sleep(0.5)
     if not job or job["status"] != "done" or not Path(job["output"]).exists():
         raise HTTPException(404, "Sonuç hazır değil ya da süresi doldu.")
     out = Path(job["output"])
