@@ -18,13 +18,13 @@ on:
         type: boolean
         default: true
       tarif:
-        description: "deneme için tarif"
+        description: "deneme için tarif (dudak senkronizasyonu denemesi: dudak:<metin>)"
         type: string
         default: "gün batımında sahilde yavaşça yürüyen kırmızı elbiseli genç bir kadın, kamera yandan takip ediyor, sinematik"
       ozellikler:
         description: "İndirilecek özellikler"
         type: string
-        default: "swap,character,lipsync,tts,image,edit,video,flux,wan14"
+        default: "swap,character,lipsync,tts,image,edit,video,flux,wan14,wav2lip"
 
 permissions:
   contents: read

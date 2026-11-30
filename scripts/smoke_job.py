@@ -20,8 +20,31 @@ def call(path, data=None):
 
 
 print("site:", base, "| motorlar:", call("/api/info").get("video_engines"))
+def wait(job):
+    t0 = time.time()
+    while time.time() - t0 < 1800:
+        j = call(f"/api/jobs/{job}")
+        if j["status"] in ("done", "error"):
+            return j
+        time.sleep(10)
+    sys.exit("zaman aşımı")
+
+
 if prompt.startswith("is:"):  # var olan işin çıktısını indir: "is:<id>"
     job = prompt[3:]
+elif prompt.startswith("dudak:"):
+    # Dudak senkronizasyonu denemesi: önce yüz görseli üretilir, sonra ona Türkçe ses konuşturulur.
+    # "dudak:<söylenecek metin>"
+    print("dudak motorları:", call("/api/info").get("lipsync_engines"), flush=True)
+    face = call("/api/jobs", {"mode": "t2i", "consent": "true", "aspect": "1:1",
+                              "prompt": "close-up portrait photo of a smiling man looking straight at the camera, "
+                                        "neutral background, natural light"})["id"]
+    f = wait(face)
+    print("yüz görseli:", face, f["status"], f.get("error") or "", flush=True)
+    if f["status"] != "done":
+        sys.exit(1)
+    job = call("/api/jobs", {"mode": "lipsync", "consent": "true", "target_job": face,
+                             "text": prompt[6:].strip(), "language": "tr", "sync": "true"})["id"]
 else:
     job = call("/api/jobs", {"mode": "t2v", "consent": "true", "prompt": prompt, "seconds": seconds})["id"]
 print("iş:", job, flush=True)

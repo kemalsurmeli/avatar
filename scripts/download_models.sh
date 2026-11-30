@@ -106,8 +106,10 @@ if [ $IMAGE = 1 ] || [ $VIDEO = 1 ] || [ $WAN14 = 1 ]; then
     --include "*.json" "*.spm" "vocab*" "pytorch_model.bin" "*.safetensors"
 fi
 if [ $WAV2LIP = 1 ]; then
-  [ -d "$T/Wav2Lip" ] || git clone -q --depth 1 https://github.com/Rudrabha/Wav2Lip "$T/Wav2Lip"
-  echo "!! wav2lip_gan.pth dosyasını $T/Wav2Lip/checkpoints/ altına elle koyun (resmi depodaki bağlantı)."
+  if need 1 "Dudak senkronizasyonu (Wav2Lip GAN)"; then
+    [ -d "$T/Wav2Lip" ] || try Wav2Lip git clone -q --depth 1 https://github.com/Rudrabha/Wav2Lip "$T/Wav2Lip"
+    [ -d "$T/Wav2Lip" ] && try Wav2Lip-weights python3 scripts/get_wav2lip.py "$T/Wav2Lip"
+  fi
 fi
 if [ $MUSETALK = 1 ]; then
   [ -d "$T/MuseTalk" ] || git clone -q --depth 1 https://github.com/TMElyralab/MuseTalk "$T/MuseTalk"
